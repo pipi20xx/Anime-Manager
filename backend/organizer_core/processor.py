@@ -388,8 +388,11 @@ class FileProcessor:
                     await FileProcessor._log_detail(task_id, f"⏭️ 跳过（{status_desc}）: {os.path.basename(v_path)}")
                     return [{"type": "skip", "skip_type": "history", "source": v_path, "reason": f"{status_desc}，历史记录已存在"}]
 
+        # 纯搬运模式：跳过识别/哈希/Emby/子集化/STRM，仅按源相对路径搬运
+        pure_move = bool(task.get("pure_move"))
         rule = context["rule"]
-        if not rule: return [{"type": "error", "source": v_path, "message": "Rule not found"}]
+        if not rule and not pure_move:
+            return [{"type": "error", "source": v_path, "message": "Rule not found"}]
 
         source_dir = task.get("source_dir")
         target_dir = task.get("target_dir")
@@ -423,11 +426,12 @@ class FileProcessor:
                         if f_ext in FileProcessor.RELATED_EXTS and f.startswith(v_base):
                             related_files.append(f)
                     # 字体包采集：复用这次目录列举的结果，命中就丢给字体管家（异步、不阻塞）。
-                    # 只做名字判断与投递，不认识"哪一集"，与子集化无关；云源跳过。
+                    # 只做名字判断与投递，不认识"哪一集"，与子集化无关；云源跳过。纯搬运不采集。
                     try:
-                        from font_core.collector import submit_font_archives
-                        submit_font_archives(source_via, root, all_files_in_dir,
-                                             task_id=str(task.get("id") or ""))
+                        if not pure_move:
+                            from font_core.collector import submit_font_archives
+                            submit_font_archives(source_via, root, all_files_in_dir,
+                                                 task_id=str(task.get("id") or ""))
                     except Exception:
                         pass
                 except Exception: pass # 目录可能不存在或无法读取
@@ -450,15 +454,16 @@ class FileProcessor:
                             # 字体包采集（云源）：带 size/write_time 记账，worker 里用 CD2 接口
                             # 把包下到临时目录再走同一条流水线；同样只投递、不阻塞整理。
                             try:
-                                from font_core.collector import submit_font_archives
-                                submit_font_archives(
-                                    "cd2", os.path.dirname(v_path) or "/",
-                                    [e.get("name", "") for e in listing.get("entries", [])
-                                     if not e.get("is_dir")],
-                                    task_id=str(task.get("id") or ""),
-                                    cloud_entries=listing.get("entries", []),
-                                    cd2_client_id=str(task.get("cd2_client_id") or ""),
-                                )
+                                if not pure_move:
+                                    from font_core.collector import submit_font_archives
+                                    submit_font_archives(
+                                        "cd2", os.path.dirname(v_path) or "/",
+                                        [e.get("name", "") for e in listing.get("entries", [])
+                                         if not e.get("is_dir")],
+                                        task_id=str(task.get("id") or ""),
+                                        cloud_entries=listing.get("entries", []),
+                                        cd2_client_id=str(task.get("cd2_client_id") or ""),
+                                    )
                             except Exception:
                                 pass
                 except Exception as disc_e:
@@ -489,39 +494,53 @@ class FileProcessor:
             # 补全控制台日志 - 打印完整路径
             logger.debug(f"正在处理文件: {v_path}")
 
-            result_data, recog_logs = await MovieRecognizer.recognize_full(
-                recog_input, 
-                all_noise=all_noise, 
-                all_groups=all_groups, 
-                api_key=context["api_key"], 
-                anime_priority=context["anime_priority"], 
-                enable_title_segmentation=context.get("enable_title_segmentation"),
-                all_render=all_render,
-                forced_tmdb_id=f_tmdb, 
-                forced_type=f_type, 
-                forced_season=f_season,
-                series_fingerprint=task.get("series_fingerprint", True),
-                force_ai=task.get("force_ai"),  # None → 跟随全局 config.force_ai
-                original_input_path=recog_original_path
-            )
+            if pure_move:
+                # 纯搬运：完全不识别，构造最小 final（识别字段全空）
+                result_data = {"final_result": {
+                    "filename": v_file, "path": v_path,
+                    "tmdb_id": None, "title": None, "category": None,
+                    "season": None, "episode": None, "year": None,
+                    "resolution": None, "team": None, "video_encode": None,
+                    "audio_encode": None, "video_effect": None, "source": None,
+                    "subtitle": None, "platform": None, "secondary_category": None,
+                    "origin_country": None, "release_date": None,
+                }}
+                recog_logs = []
+            else:
+                result_data, recog_logs = await MovieRecognizer.recognize_full(
+                    recog_input, 
+                    all_noise=all_noise, 
+                    all_groups=all_groups, 
+                    api_key=context["api_key"], 
+                    anime_priority=context["anime_priority"], 
+                    enable_title_segmentation=context.get("enable_title_segmentation"),
+                    all_render=all_render,
+                    forced_tmdb_id=f_tmdb, 
+                    forced_type=f_type, 
+                    forced_season=f_season,
+                    series_fingerprint=task.get("series_fingerprint", True),
+                    force_ai=task.get("force_ai"),  # None → 跟随全局 config.force_ai
+                    original_input_path=recog_original_path
+                )
             
             await FileProcessor._log_detail(task_id, f"📄 处理文件: {v_path}")
             
             recog_task_id = None
-            try:
-                from task_history import start_task as _start_task, log_task as _rt_log_task, finish_task as _finish_task
-                import uuid as _uuid
-                recog_task_id = f"recog_{_uuid.uuid4().hex[:12]}"
-                await _start_task(recog_task_id, "识别", f"[识别] {v_file}")
-                for log_msg in recog_logs:
-                    level = "ERROR" if "❌" in log_msg or "[ERROR]" in log_msg else "WARN" if "⚠️" in log_msg else "INFO"
-                    await _rt_log_task(recog_task_id, log_msg, level)
-            except Exception:
-                recog_task_id = None
+            if not pure_move:
+                try:
+                    from task_history import start_task as _start_task, log_task as _rt_log_task, finish_task as _finish_task
+                    import uuid as _uuid
+                    recog_task_id = f"recog_{_uuid.uuid4().hex[:12]}"
+                    await _start_task(recog_task_id, "识别", f"[识别] {v_file}")
+                    for log_msg in recog_logs:
+                        level = "ERROR" if "❌" in log_msg or "[ERROR]" in log_msg else "WARN" if "⚠️" in log_msg else "INFO"
+                        await _rt_log_task(recog_task_id, log_msg, level)
+                except Exception:
+                    recog_task_id = None
             
             final = result_data.get("final_result", {})
             
-            if not final.get("tmdb_id"):
+            if not final.get("tmdb_id") and not pure_move:
                 logger.info(f"✨ [整理] 识别失败: {v_file}")
                 await FileProcessor._log_detail(task_id, f"❌ 识别失败: 无 TMDB ID", "ERROR")
                 if recog_task_id:
@@ -545,7 +564,7 @@ class FileProcessor:
                         calculate_hash=task.get("calculate_hash", False),
                         clean_empty_dir=task.get("clean_empty_dir", False),
                         trigger_strm=task.get("trigger_strm", False),
-                        subset_subtitles=task.get("subset_subtitles", False),
+                        subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
                         task_id=recog_task_id
                     )
                     await FileProcessor._save_history_force(history)
@@ -554,10 +573,11 @@ class FileProcessor:
                     
                 return [{"type": "skip", "skip_type": "recognition_failed", "source": v_path, "reason": "识别失败 (无 TMDB ID)"}]
 
-            _cat = final.get("category") or "未知"
-            _ep_info = f" S{final.get('season','-')}E{final.get('episode','-')}" if _cat == "剧集" else ""
-            logger.info(f"✨ [整理] 识别: {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
-            await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功: {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+            if not pure_move:
+                _cat = final.get("category") or "未知"
+                _ep_info = f" S{final.get('season','-')}E{final.get('episode','-')}" if _cat == "剧集" else ""
+                logger.info(f"✨ [整理] 识别: {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+                await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功: {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
 
             # 识别基础信息（各收口点的 stats 公共部分）
             recog_stats_base = {
@@ -567,7 +587,7 @@ class FileProcessor:
             }
 
             # --- [New] Emby Check ---
-            check_emby_exists = task.get("check_emby_exists", False)
+            check_emby_exists = task.get("check_emby_exists", False) and not pure_move
             
             if check_emby_exists:
                 from emby_client import get_emby_client, EmbyAPIError
@@ -614,7 +634,7 @@ class FileProcessor:
                                     calculate_hash=task.get("calculate_hash", False),
                                     clean_empty_dir=task.get("clean_empty_dir", False),
                                     trigger_strm=task.get("trigger_strm", False),
-                                    subset_subtitles=task.get("subset_subtitles", False),
+                                    subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
                                     task_id=recog_task_id
                                 )
                                 await FileProcessor._save_history_force(history)
@@ -661,22 +681,38 @@ class FileProcessor:
 
             is_batch_item = "-" in str(final.get("episode", ""))
             final["file_count"] = len(related_files) + 1 # Video + Related Files
-            
-            is_movie = final.get("category") == "电影"
-            pattern = rule.get("movie_pattern" if is_movie else "tv_pattern")
-            
-            new_rel_path = Renamer.format_path(result_data, pattern, v_file)
-            new_abs_path = os.path.join(target_dir, new_rel_path)
+
+            if pure_move:
+                # 纯搬运：目标路径 = 目标目录 / 源目录下的相对路径（保留文件名与子目录结构）
+                _p = v_path.replace("\\", "/")
+                _root = (source_dir or "").replace("\\", "/").rstrip("/")
+                if _root and _p.startswith(_root + "/"):
+                    new_rel_path = _p[len(_root) + 1:]
+                else:
+                    try:
+                        _rel = os.path.relpath(v_path, source_dir) if source_dir else v_file
+                    except ValueError:
+                        _rel = v_file
+                    new_rel_path = _rel if not str(_rel).startswith("..") else v_file
+                new_abs_path = os.path.join(target_dir, new_rel_path)
+            else:
+                is_movie = final.get("category") == "电影"
+                pattern = rule.get("movie_pattern" if is_movie else "tv_pattern")
+                new_rel_path = Renamer.format_path(result_data, pattern, v_file)
+                new_abs_path = os.path.join(target_dir, new_rel_path)
             
             # --- 随行字幕子集化（高级选项开关）---
             # 成功 → 用内嵌成品替换 src、交付名加 .assfonts 标记；失败/缺字体 → 原字幕照常搬。
             async def _subset_log(msg: str, level: str = "INFO"):
                 await FileProcessor._log_both(task_id, recog_task_id, msg, level)
 
-            subset_overrides, subset_info, subset_work_dir = await RelatedSubtitleSubsetter.prepare(
-                related_files, root, task,
-                dry_run=dry_run, task_id=task_id, log=_subset_log,
-            )
+            if pure_move:
+                subset_overrides, subset_info, subset_work_dir = {}, {}, ""
+            else:
+                subset_overrides, subset_info, subset_work_dir = await RelatedSubtitleSubsetter.prepare(
+                    related_files, root, task,
+                    dry_run=dry_run, task_id=task_id, log=_subset_log,
+                )
             subset_temp_to_orig = {tmp: os.path.join(root, name)
                                    for name, tmp in subset_overrides.items()}
 
@@ -702,7 +738,7 @@ class FileProcessor:
             # [New] Calculate Hash before move (if enabled)
             # 云源通过 CD2 下载接口流式计算（不落盘），本地源直接读磁盘
             hash_result: Optional[HashResult] = None
-            if task.get("calculate_hash", False) and not dry_run:
+            if task.get("calculate_hash", False) and not dry_run and not pure_move:
                 hash_result = await FileProcessor._calculate_hash_for(v_path, task, source_via, task_id)
                 if hash_result:
                     await FileProcessor._log_both(task_id, recog_task_id, f"🔢 SHA1: {hash_result.sha1}")
@@ -815,7 +851,7 @@ class FileProcessor:
                             calculate_hash=task.get("calculate_hash", False),
                             clean_empty_dir=task.get("clean_empty_dir", False),
                             trigger_strm=task.get("trigger_strm", False),
-                            subset_subtitles=task.get("subset_subtitles", False),
+                            subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
                             task_id=recog_task_id
                         )
                         await FileProcessor._save_history_force(history)
@@ -924,6 +960,7 @@ class FileProcessor:
                                             "calculate_hash": task.get("calculate_hash", False),
                                             "clean_empty_dir": task.get("clean_empty_dir", False),
                                             "trigger_strm": task.get("trigger_strm", False),
+                                            "pure_move": pure_move,
                                         },
                                         "task_id": recog_task_id,
                                         "create_history": src == v_path,
@@ -980,7 +1017,9 @@ class FileProcessor:
                         # [Notify] 入库通知必须第一时间发出：
                         # 实时联动 (CD2 Webhook) 在文件落盘时即触发 STRM 生成，其通知路径与此并行，
                         # 若入库通知排在空目录清理等耗时步骤之后，会出现"STRM 先到、入库后到"的乱序
-                        await notification_manager.notify_organize_complete(final)
+                        # 纯搬运模式不发出入库通知（无识别信息）
+                        if not pure_move:
+                            await notification_manager.notify_organize_complete(final)
 
                         # [New] 清理源空目录 (向上递归)
                         if task.get("clean_empty_dir", False) and action_type == "cd2_move":
@@ -1005,8 +1044,10 @@ class FileProcessor:
 
                         # [Always Trigger] 使用模拟 Webhook 方式触发 STRM
                         # 不再检查 trigger_strm 开关，交由 STRM 任务自身的 Webhook 响应开关控制
-                        cd2_path = new_abs_path if target_via == "cd2" else cd2_client._to_cd2_path(new_abs_path)
-                        asyncio.create_task(FileProcessor._simulate_cd2_webhook(cd2_path))
+                        # 纯搬运模式不联动 STRM
+                        if not pure_move:
+                            cd2_path = new_abs_path if target_via == "cd2" else cd2_client._to_cd2_path(new_abs_path)
+                            asyncio.create_task(FileProcessor._simulate_cd2_webhook(cd2_path))
                     elif batch_res not in ("skipped", "cd2_rapid_miss"):
                         # CD2 分支原先失败是静默的：既不写历史也不发通知，用户只能翻任务日志。
                         # 与标准路径保持一致，补一条失败通知（开关由 notify_on_organize_error 控制）
@@ -1024,9 +1065,9 @@ class FileProcessor:
                             history = OrganizeHistory(
                                 source_path=v_path, target_path=new_abs_path,
                                 source_via=source_via, target_via=target_via,
-                                filename=v_file, tmdb_id=str(final.get("tmdb_id")),
+                                filename=v_file, tmdb_id=str(final.get("tmdb_id")) if final.get("tmdb_id") else None,
                                 title=final.get("title"), season=final.get("season"),
-                                episode=str(final.get("episode")),
+                                episode=str(final.get("episode")) if final.get("episode") is not None else None,
                                 media_type=final.get("category"),
                                 action_type=action_type,
                                 file_size=final.get("file_size"),
@@ -1045,7 +1086,7 @@ class FileProcessor:
                                 calculate_hash=task.get("calculate_hash", False),
                                 clean_empty_dir=task.get("clean_empty_dir", False),
                                 trigger_strm=task.get("trigger_strm", False),
-                                subset_subtitles=task.get("subset_subtitles", False),
+                                subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
                                 task_id=recog_task_id
                             )
                             # 按 source_path 去重后保存
@@ -1193,9 +1234,9 @@ class FileProcessor:
                         history = OrganizeHistory(
                             source_path=v_path, target_path=new_abs_path,
                             source_via=source_via, target_via=target_via,
-                            filename=v_file, tmdb_id=str(final.get("tmdb_id")),
+                            filename=v_file, tmdb_id=str(final.get("tmdb_id")) if final.get("tmdb_id") else None,
                             title=final.get("title"), season=final.get("season"),
-                            episode=str(final.get("episode")),
+                            episode=str(final.get("episode")) if final.get("episode") is not None else None,
                             media_type=final.get("category"),
                             action_type=action_type,
                             file_size=final.get("file_size"),
@@ -1215,7 +1256,7 @@ class FileProcessor:
                             calculate_hash=task.get("calculate_hash", False),
                             clean_empty_dir=task.get("clean_empty_dir", False),
                             trigger_strm=task.get("trigger_strm", False),
-                            subset_subtitles=task.get("subset_subtitles", False),
+                            subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
                             task_id=recog_task_id
                         )
                         # 按 source_path 去重后保存
@@ -1297,9 +1338,10 @@ class FileProcessor:
                             await FileProcessor._log_both(task_id, recog_task_id, "🧹 已执行源空目录清理")
 
                         # [Notify]
-                        await notification_manager.notify_organize_complete(final)
-                        if task.get("trigger_strm", False):
-                            FileProcessor._trigger_strm_hook(new_abs_path, context, task_id=recog_task_id)
+                        if not pure_move:
+                            await notification_manager.notify_organize_complete(final)
+                            if task.get("trigger_strm", False):
+                                FileProcessor._trigger_strm_hook(new_abs_path, context, task_id=recog_task_id)
                     else:
                         # [Notify Failure]
                         err_detail = FileExecutor.get_status_message(v_res)

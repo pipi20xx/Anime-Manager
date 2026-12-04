@@ -26,7 +26,7 @@ const emit = defineEmits<{
 const taskEditTab = ref('basic')
 
 const actionTypeOptions = computed(() => {
-  const options = [
+  let options = [
     { title: '物理移动', value: 'move' },
     { title: '完整复制', value: 'copy' },
     { title: '建立硬链', value: 'link' },
@@ -36,23 +36,31 @@ const actionTypeOptions = computed(() => {
   ]
   // 任一端选择了 CD2 云盘：仅支持云操作模式（hash_only 只读源文件，云源走流式计算，允许）
   if (props.taskForm.source_via === 'cd2' || props.taskForm.target_via === 'cd2') {
-    return options.filter((o) => ['cd2_move', 'cd2_copy', 'hash_only'].includes(o.value))
+    options = options.filter((o) => ['cd2_move', 'cd2_copy', 'hash_only'].includes(o.value))
+  }
+  // 纯搬运不做哈希，排除「仅记录哈希」
+  if (props.taskForm.pure_move) {
+    options = options.filter((o) => o.value !== 'hash_only')
   }
   return options
 })
 
 // 当前组合下的操作说明（无匹配文案时不显示）
-const actionTypeHint = computed(() =>
-  getActionTypeHint(props.taskForm.action_type, props.taskForm.source_via, props.taskForm.target_via)
-)
+const actionTypeHint = computed(() => {
+  if (props.taskForm.pure_move) {
+    return '纯搬运：文件按源目录相对路径原样搬到目标目录（文件名不变），不识别、不算哈希、不查 Emby、不做字幕子集化、不联动 STRM。'
+  }
+  return getActionTypeHint(props.taskForm.action_type, props.taskForm.source_via, props.taskForm.target_via)
+})
 
-// 切换源/目标类型后，若当前操作类型不再可选则自动纠正
+// 切换源/目标类型或纯搬运开关后，若当前操作类型不再可选则自动纠正
 watch(
-  () => [props.taskForm.source_via, props.taskForm.target_via],
+  () => [props.taskForm.source_via, props.taskForm.target_via, props.taskForm.pure_move],
   () => {
     const valid = actionTypeOptions.value.some((o) => o.value === props.taskForm.action_type)
     if (!valid) {
-      props.taskForm.action_type = 'cd2_move'
+      const disk = props.taskForm.source_via === 'cd2' || props.taskForm.target_via === 'cd2'
+      props.taskForm.action_type = disk ? 'cd2_move' : 'move'
     }
   }
 )
@@ -290,7 +298,15 @@ const onFolderSelected = (path: string) => {
           <v-window-item value="advanced">
             <div class="d-flex flex-column ga-4">
               <div class="switch-row">
-                <v-switch v-model="taskForm.anime_priority" density="compact" hide-details color="primary" />
+                <v-switch v-model="taskForm.pure_move" density="compact" hide-details color="primary" />
+                <div>
+                  <div class="switch-label">仅搬运（跳过识别）</div>
+                  <div class="switch-desc">不识别、不算哈希、不查 Emby、不做字幕子集化、不联动 STRM；按源目录相对路径原样搬到目标目录（文件名不变）</div>
+                </div>
+              </div>
+
+              <div class="switch-row">
+                <v-switch v-model="taskForm.anime_priority" :disabled="taskForm.pure_move" density="compact" hide-details color="primary" />
                 <div>
                   <div class="switch-label">动漫识别优化</div>
                   <div class="switch-desc">提升动画匹配精度，过滤同名真人剧</div>
@@ -298,7 +314,7 @@ const onFolderSelected = (path: string) => {
               </div>
 
               <div class="switch-row">
-                <v-switch v-model="taskForm.enable_title_segmentation" density="compact" hide-details color="primary" />
+                <v-switch v-model="taskForm.enable_title_segmentation" :disabled="taskForm.pure_move" density="compact" hide-details color="primary" />
                 <div>
                   <div class="switch-label">标题分词搜索</div>
                   <div class="switch-desc">匹配失败时将标题切分为单词重试；建议保持关闭</div>
@@ -314,7 +330,7 @@ const onFolderSelected = (path: string) => {
               </div>
 
               <div class="switch-row">
-                <v-switch v-model="taskForm.trigger_strm" :disabled="taskForm.action_type === 'hash_only'" density="compact" hide-details color="primary" />
+                <v-switch v-model="taskForm.trigger_strm" :disabled="taskForm.pure_move || taskForm.action_type === 'hash_only'" density="compact" hide-details color="primary" />
                 <div>
                   <div class="switch-label">联动 STRM</div>
                   <div class="switch-desc">整理完成后自动生成/更新 STRM 文件</div>
@@ -346,7 +362,7 @@ const onFolderSelected = (path: string) => {
               </div>
 
               <div class="switch-row">
-                <v-switch v-model="taskForm.check_emby_exists" :disabled="taskForm.action_type === 'hash_only'" density="compact" hide-details color="primary" />
+                <v-switch v-model="taskForm.check_emby_exists" :disabled="taskForm.pure_move || taskForm.action_type === 'hash_only'" density="compact" hide-details color="primary" />
                 <div>
                   <div class="switch-label">Emby 检查</div>
                   <div class="switch-desc">检测 Emby 库是否存在，存在则跳过处理</div>
@@ -355,19 +371,19 @@ const onFolderSelected = (path: string) => {
 
               <div>
                 <div class="switch-row">
-                  <v-switch v-model="taskForm.calculate_hash" :disabled="taskForm.action_type === 'hash_only'" density="compact" hide-details color="primary" />
+                  <v-switch v-model="taskForm.calculate_hash" :disabled="taskForm.pure_move || taskForm.action_type === 'hash_only'" density="compact" hide-details color="primary" />
                   <div>
                     <div class="switch-label">哈希计算</div>
                     <div class="switch-desc">整理时计算 SHA1 和 ED2K 哈希值并记录</div>
                   </div>
                 </div>
-                <div v-if="taskForm.calculate_hash && taskForm.action_type !== 'hash_only' && taskForm.source_via !== 'cd2'" class="org-hash-warning">
+                <div v-if="taskForm.calculate_hash && !taskForm.pure_move && taskForm.action_type !== 'hash_only' && taskForm.source_via !== 'cd2'" class="org-hash-warning">
                   ⚠️ 需要读取整个文件，云盘环境不建议开启
                 </div>
               </div>
 
               <div class="switch-row">
-                <v-switch v-model="taskForm.series_fingerprint" density="compact" hide-details color="primary" />
+                <v-switch v-model="taskForm.series_fingerprint" :disabled="taskForm.pure_move" density="compact" hide-details color="primary" />
                 <div>
                   <div class="switch-label">智能记忆</div>
                   <div class="switch-desc">自动记住系列特征，后续文件实现秒级识别</div>
@@ -375,7 +391,7 @@ const onFolderSelected = (path: string) => {
               </div>
 
               <div class="switch-row">
-                <v-switch v-model="taskForm.force_ai" density="compact" hide-details color="primary" />
+                <v-switch v-model="taskForm.force_ai" :disabled="taskForm.pure_move" density="compact" hide-details color="primary" />
                 <div>
                   <div class="switch-label">强制 AI 识别</div>
                   <div class="switch-desc">
@@ -389,7 +405,7 @@ const onFolderSelected = (path: string) => {
                 <div class="switch-row">
                   <v-switch
                     v-model="taskForm.subset_subtitles"
-                    :disabled="taskForm.action_type === 'hash_only'"
+                    :disabled="taskForm.pure_move || taskForm.action_type === 'hash_only'"
                     density="compact" hide-details color="primary"
                   />
                   <div>

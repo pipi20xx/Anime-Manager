@@ -121,15 +121,18 @@ function searchHistory() {
   fetchHistory(true)
 }
 
-async function retryHistoryItem(historyId: number) {
+async function retryHistoryItem(item: any) {
+  const pure = !!item?.pure_move
   const ok = await confirm({
     title: '确认重试',
-    content: '将根据源路径重新执行识别与整理流程（绕过历史去重）。进度可在「任务历史」中查看。',
+    content: pure
+      ? '将按纯搬运方式重新搬运（不识别，绕过历史去重）。进度可在「任务历史」中查看。'
+      : '将根据源路径重新执行识别与整理流程（绕过历史去重）。进度可在「任务历史」中查看。',
     confirmText: '确定重试',
   })
   if (!ok) return
   try {
-    const data = await organizerApi.retryHistory(historyId)
+    const data = await organizerApi.retryHistory(item.id)
     if (data?.success) {
       success(data.message || '重试已启动')
     } else {
@@ -438,6 +441,9 @@ defineExpose({ fetchHistory })
             </MetaTag>
           </div>
           <div class="d-flex align-center ga-2 flex-shrink-0">
+            <v-chip v-if="item.pure_move" size="x-small" color="info" variant="tonal" class="flex-shrink-0">
+              <v-icon start size="x-small">mdi-folder-move</v-icon>纯搬运
+            </v-chip>
             <v-chip v-if="item.is_retry" size="x-small" color="deep-purple" variant="tonal" class="flex-shrink-0">
               <v-icon start size="x-small">mdi-refresh</v-icon>重试
             </v-chip>
@@ -539,7 +545,7 @@ defineExpose({ fetchHistory })
               @click="strmLinkItem(item)"
             >STRM</v-btn>
             <v-btn v-if="item.task_id" size="small" variant="tonal" color="info" prepend-icon="mdi-file-document-outline" @click="viewTaskLog(item)">日志</v-btn>
-            <v-btn size="small" variant="tonal" color="warning" prepend-icon="mdi-refresh" @click="retryHistoryItem(item.id)">重试</v-btn>
+            <v-btn size="small" variant="tonal" color="warning" prepend-icon="mdi-refresh" @click="retryHistoryItem(item)">重试</v-btn>
             <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click="deleteHistoryItem(item)">删除</v-btn>
           </div>
         </div>

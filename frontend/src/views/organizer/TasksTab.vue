@@ -79,6 +79,7 @@ const taskForm = reactive({
   cd2_rapid_interval: 60,
   cd2_rapid_max_retries: 6,
   subset_subtitles: false,
+  pure_move: false,
 })
 
 function resetTaskForm() {
@@ -115,6 +116,7 @@ function resetTaskForm() {
   taskForm.cd2_rapid_interval = 60
   taskForm.cd2_rapid_max_retries = 6
   taskForm.subset_subtitles = false
+  taskForm.pure_move = false
 }
 
 async function openAddTask() {
@@ -165,6 +167,7 @@ async function openEditTask(index: number) {
   if (rawData.cd2_rapid_interval === undefined) rawData.cd2_rapid_interval = 60
   if (rawData.cd2_rapid_max_retries === undefined) rawData.cd2_rapid_max_retries = 6
   if (rawData.subset_subtitles === undefined) rawData.subset_subtitles = false
+  if (rawData.pure_move === undefined) rawData.pure_move = false
 
   Object.assign(taskForm, rawData)
   // 老任务没存过 force_ai：用全局设置作默认，避免一律覆盖成「关」
@@ -391,6 +394,7 @@ async function requestRunTask(task: any) {
               <v-icon start color="primary" size="20">mdi-folder-sync-outline</v-icon>
               <span class="text-truncate">{{ task.name }}</span>
             </div>
+            <v-chip v-if="task.pure_move" size="small" variant="tonal" color="info" class="manage-card__badge">纯搬运</v-chip>
             <v-chip size="small" variant="tonal" color="info" class="manage-card__badge">{{ actionTypeLabel(task.action_type) }}</v-chip>
           </div>
 

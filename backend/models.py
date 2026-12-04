@@ -295,6 +295,8 @@ class OrganizeHistory(SQLModel, table=True):
     clean_empty_dir: Optional[bool] = None
     trigger_strm: Optional[bool] = None
     subset_subtitles: Optional[bool] = None  # 整理时是否对随行字幕做字体子集化
+    # 纯搬运模式：跳过识别/哈希/Emby/子集化/STRM，仅按源相对路径搬运；识别字段留空
+    pure_move: Optional[bool] = None
     # 关联识别任务的 task_id，用于查看对应的识别日志（任务中心「识别」模块）
     task_id: Optional[str] = Field(default=None, index=True)
     # 是否由整理历史重试产生（历史页据此显示「重试」徽标）

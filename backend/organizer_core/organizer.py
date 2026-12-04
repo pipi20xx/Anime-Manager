@@ -122,7 +122,7 @@ class Organizer:
             Organizer._STOPPED_TASKS.remove(task_id)
 
         context = FileProcessor.load_context(task)
-        if not context["rule"]:
+        if not context["rule"] and not task.get("pure_move"):
             yield json.dumps({"type": "error", "message": f"Rule {task.get('rule_id')} not found"}) + "\n"
             return
 

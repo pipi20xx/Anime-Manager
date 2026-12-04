@@ -987,8 +987,14 @@ async def _retry_history_runner(history_id: int, task_id: str):
                 await finish_task(task_id, "error")
                 return
 
+        # 纯搬运记录若源已不在、目标存在：说明此前已搬运成功，无需重试
+        if history.pure_move and retry_from_target:
+            await log_task(task_id, "🏁 重试结论：跳过 — 纯搬运已完成，文件已在目标位置，无需重试")
+            await finish_task(task_id, "skipped")
+            return
+
         # 2. 构造 task —— 优先用历史记录里的快照，回退到配置匹配
-        if history.rule_id and history.target_dir:
+        if (history.rule_id and history.target_dir) or (history.pure_move and history.target_dir):
             # 新数据：直接用历史记录保存的配置快照
             task = {
                 "rule_id": history.rule_id,
@@ -1001,6 +1007,7 @@ async def _retry_history_runner(history_id: int, task_id: str):
                 "clean_empty_dir": history.clean_empty_dir if history.clean_empty_dir is not None else False,
                 "trigger_strm": history.trigger_strm if history.trigger_strm is not None else False,
                 "subset_subtitles": history.subset_subtitles if history.subset_subtitles is not None else False,
+                "pure_move": bool(history.pure_move),
                 "source_via": history.source_via or _infer_path_via(source_path),
                 "target_via": history.target_via or _infer_path_via(history.target_dir),
                 "ignore_history": True,
@@ -1034,12 +1041,14 @@ async def _retry_history_runner(history_id: int, task_id: str):
             await log_task(task_id, f"📋 使用任务配置(回退匹配): {matched_task.get('name', '未命名')} | 操作: {action_type}")
 
         # 重试 = 重新识别：关闭智能记忆，避免命中上次落库的（可能是错误的）指纹缓存
-        task["series_fingerprint"] = False
-        await log_task(task_id, "🧠 已关闭智能记忆，按源文件名重新识别（不沿用上次识别结果）")
+        # 纯搬运不识别，跳过这一步
+        if not task.get("pure_move"):
+            task["series_fingerprint"] = False
+            await log_task(task_id, "🧠 已关闭智能记忆，按源文件名重新识别（不沿用上次识别结果）")
 
         # 3. 加载上下文并执行
         context = FileProcessor.load_context(task)
-        if not context["rule"]:
+        if not context["rule"] and not task.get("pure_move"):
             await log_task(task_id, f"❌ 重命名规则未找到: {task.get('rule_id')}", "ERROR")
             await log_task(task_id, "🏁 重试结论：失败 — 历史快照引用的重命名规则已不存在，请检查规则配置", "ERROR")
             await finish_task(task_id, "error")
