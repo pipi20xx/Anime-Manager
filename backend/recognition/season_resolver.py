@@ -19,6 +19,8 @@
 ------------------------------
 0. 只有一季                       → 直接采用
 1. 季名对齐（中/英/日三语）        → 强证据，唯一命中才采纳；序号由季标或标题尾数给出
+   · 片段分只算「有区分力的重合」：季名整段包含作品名（"Xxx 5th Season"）不算数，
+     靠的是季名自己写明的季号 / 真正的副标题片段，避免仅凭"含全名"就误判季号
 2. 标题尾数（"Edgerunners 2"）    → 必须有季名佐证，否则数字属于标题
 3. 季标 + 季名佐证                → 季标给序号，季名给对齐
 3.5 年份对齐（文件名年份）         → 唯一命中才采纳（强）
@@ -50,6 +52,10 @@ _EN_ORDINAL = {
     4: ("fourth", "four"), 5: ("fifth", "five"), 6: ("sixth", "six"),
     7: ("seventh", "seven"), 8: ("eighth", "eight"), 9: ("ninth", "nine"),
     10: ("tenth", "ten"),
+}
+# 季名里「序数词 + Season」的写法（"Second Season"）→ 数字
+_SEASON_WORD_NUM = {
+    word: number for number, words in _EN_ORDINAL.items() for word in words
 }
 
 
@@ -101,16 +107,6 @@ def normalize_text(value: Any) -> str:
         return ""
     text = unicodedata.normalize("NFKC", str(value)).lower()
     return re.sub(r"[^0-9a-z\u3040-\u30ff\u4e00-\u9fff]+", "", text)
-
-
-def _ordinal_forms(number: int) -> Tuple[str, ...]:
-    """一个季号可能出现的所有写法（用于季名比对）。"""
-    forms = [str(number), f"{number}st", f"{number}nd", f"{number}rd", f"{number}th"]
-    forms.extend(_EN_ORDINAL.get(number, ()))
-    for roman, value in _ROMAN.items():
-        if value == number:
-            forms.append(roman)
-    return tuple(forms)
 
 
 def extract_season_marker(filename: str) -> Optional[int]:
@@ -236,27 +232,120 @@ def _name_fragment_score(title_parts: Any, season_names: Iterable[str]) -> int:
     return best
 
 
+def _name_ordinals(name: Any) -> set:
+    """从单条季名里解析出它自己声明的季序号（可能多个写法）。
+
+    只在「季/期/Season/シーズン」这种**明确的季标语境**里取数字，避免把
+    "Second Year"（学年）、"2 年生" 这类正文数字误当成季号。
+    """
+    text = unicodedata.normalize("NFKC", str(name or "")).lower()
+    found: set = set()
+
+    def add(value) -> None:
+        if value is None:
+            return
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            return
+        if 0 < number <= 99:
+            found.add(number)
+
+    # 中文：第 N 季 / 第 N 期 / 第 N 部 / N 季 / N 期
+    for match in re.finditer(r"第\s*([一二三四五六七八九十0-9]{1,3})\s*[季期部]", text):
+        raw = match.group(1)
+        add(_CN_NUM.get(raw) if raw in _CN_NUM else raw)
+    for match in re.finditer(r"(?<![0-9])([0-9]{1,2})\s*[季期部]", text):
+        add(match.group(1))
+    # 英文：Nth Season / Season N / 序数词 Season
+    for match in re.finditer(r"([0-9]{1,2})\s*(?:st|nd|rd|th)\s+season", text):
+        add(match.group(1))
+    # 数字后面紧跟汉字（"Season 2 年生編"）多是正文，不是季号，挡掉
+    for match in re.finditer(r"season\s*([0-9]{1,2})(?![0-9\u4e00-\u9fff])", text):
+        add(match.group(1))
+    # 日文：シーズン N
+    for match in re.finditer(r"シーズン\s*([0-9]{1,2})(?![0-9\u4e00-\u9fff])", text):
+        add(match.group(1))
+    # Part N
+    for match in re.finditer(r"part\s*([0-9]{1,2})(?![0-9\u4e00-\u9fff])", text):
+        add(match.group(1))
+    for word, number in _SEASON_WORD_NUM.items():
+        if re.search(r"\b" + word + r"\s+season", text):
+            add(number)
+    # 罗马数字：Season II / Act II / 结尾 II
+    for match in re.finditer(r"season\s*(x|ix|viii|vii|vi|v|iv|iii|ii|i)\b", text):
+        add(_ROMAN[match.group(1)])
+    for match in re.finditer(r"\b(x|ix|viii|vii|vi|v|iv|iii|ii|i)\s*$", text):
+        add(_ROMAN[match.group(1)])
+    # 结尾裸数字："Cyberpunk: Edgerunners 2"
+    match = re.search(r"(?<=[^\d\s])\s+([2-9])\s*$", text)
+    if match:
+        add(match.group(1))
+    return found
+
+
 def _ordinal_in_names(number: int, season_names: Iterable[str]) -> bool:
-    digits = str(number)
+    """季名里是否写明了序号 `number`（中/英/日任一变体命中即可）。
+
+    注意这里比的是「文件名给的季标 / 标题尾数」而非 TMDB 的 season_number：
+    `Ace of Diamond Act II S2` 的 S2 是作品内的「第 2 部」，TMDB 里却是 S4、
+    季名 "actII -Second Season-" 写的正是 "Second"(2)。所以只要季名自己
+    声明了和文件季标一致的序号，这一季就是对齐的。
+    """
+    if not number:
+        return False
+    try:
+        number = int(number)
+    except (TypeError, ValueError):
+        return False
+    return any(number in _name_ordinals(name) for name in season_names)
+
+
+def _has_season_token(raw_title: Any) -> bool:
+    """候选标题本身是否自带季序号（尾部裸数字 / 罗马数字 / Season N）。"""
+    text = unicodedata.normalize("NFKC", str(raw_title or ""))
+    if not text:
+        return False
+    if _title_suffix_number([text]) is not None:
+        return True
+    if re.search(r"(?i)(?<![a-z])(?:i|ii|iii|iv|v|vi|vii|viii|ix|x)\s*$", text):
+        return True
+    if re.search(r"(?i)\b(?:season|part)\s*\d", text):
+        return True
+    return False
+
+
+def _discriminating_fragment_score(title_parts: Any, season_names: Iterable[str]) -> int:
+    """只统计「能区分是哪一季」的标题片段长度（用于季名对齐排序）。
+
+    与 `_name_fragment_score` 的关键区别：
+    - 如果一个候选标题是**纯作品名**（不带季号），而它被季名整段包含
+      （如 "Classroom of the Elite 5th Season" 里的 "Classroom of the Elite"），
+      这段重合只说明「季名里写了作品名」——这是 TMDB 的命名习惯，对判断
+      "是不是这一季"没有任何区分力，直接不计分。
+    - 如果候选自带季号（"Cyberpunk Edgerunners 2"）且整段被季名包含，
+      那恰恰是分季证据，照常计分。
+    - 其余情况按最长公共子串计分（"Act II" 对 "actII -Second Season-"）。
+    """
+    candidates = _candidate_list(title_parts)
+    prepared = []
+    for item in candidates:
+        norm = normalize_text(item)
+        if len(norm) >= MIN_FRAGMENT:
+            prepared.append((norm, _has_season_token(item)))
+    if not prepared:
+        return 0
+    best = 0
     for name in season_names:
         norm = normalize_text(name)
-        if not norm:
+        if len(norm) < MIN_FRAGMENT:
             continue
-        # 先把"季/第/season/シーズン"这类壳去掉，剩下的纯序号直接比
-        compact = norm
-        for word in ("season", "シーズン", "第", "季", "期"):
-            compact = compact.replace(word, "")
-        if compact and compact == digits:
-            return True
-        # 序数词（second / 2nd / ii …）
-        for form in _ordinal_forms(number):
-            if form in _ROMAN:
-                # 罗马数字太短，只认结尾（"…World II" 结尾是 II；"…World" 不是）
-                if len(form) >= 2 and norm.endswith(form):
-                    return True
-            elif len(form) >= 3 and form in norm:
-                return True
-    return False
+        for target, has_token in prepared:
+            if target in norm and not has_token:
+                # 纯作品名整段命中季名：非分季证据
+                continue
+            best = max(best, _lcs_len(target, norm))
+    return best
 
 
 def _absolute_episode_map(
@@ -314,13 +403,20 @@ def _best_name(title_parts: Any, season_names: Iterable[str]) -> str:
     return best_name
 
 
-def _align_debug(candidates: List[str], parsed) -> str:
-    """「标题候选 × 季名」比对明细，方便人工核对季名对齐为什么命中/没命中。"""
+def _align_debug(candidates: List[str], parsed, disc_candidates: Optional[List[str]] = None) -> str:
+    """「标题候选 × 季名」比对明细，方便人工核对季名对齐为什么命中/没命中。
+
+    「匹配分」用 `_discriminating_fragment_score`（已扣掉"季名整段包含作品名"这种
+    无区分力的重合），与真实排序口径一致，避免日志里出现虚高的分数误导排查。
+    """
+    disc_pool = disc_candidates if disc_candidates else candidates
     lines = [f"标题候选: {' | '.join(candidates) if candidates else '—'}"]
     for number, _count, names, _air in parsed:
         names_str = " / ".join(names) if names else "—"
-        frag = _name_fragment_score(candidates, names)
-        lines.append(f"S{number} 季名: {names_str}（匹配分 {frag}）")
+        disc = _discriminating_fragment_score(disc_pool, names)
+        raw = _name_fragment_score(disc_pool, names)
+        note = "（季名含作品全名，不计分）" if raw >= MIN_FRAGMENT and disc < MIN_FRAGMENT else ""
+        lines.append(f"S{number} 季名: {names_str}（匹配分 {disc}）{note}")
     return "\n".join(lines)
 
 
@@ -522,13 +618,18 @@ def _resolve_season_core(
         return _decision(None, raw_episode, "no-seasons", "TMDB 没有可用的季数据")
 
     # 候选标题：标题类字段在前，原始文件名兜底
-    candidates = _candidate_list(title_parts)
+    # 分季证据只用「纯标题类候选」算——原始文件名带着分辨率/编码/集团名，
+    # 拿它去和季名比会长出一大截无意义的公共子串（如整段作品名），虚高分数。
+    title_candidates = _candidate_list(title_parts)
     if title_part:
-        candidates.append(title_part)
+        title_candidates.append(title_part)
+    title_candidates = list(dict.fromkeys(item for item in title_candidates if item))
+    candidates = list(title_candidates)
     if filename:
         candidates.append(filename)
     candidates = list(dict.fromkeys(item for item in candidates if item))
-    align = _align_debug(candidates, parsed)
+    disc_candidates = title_candidates or candidates
+    align = _align_debug(candidates, parsed, disc_candidates)
 
     marker = extract_season_marker(filename) if filename else None
 
@@ -555,36 +656,41 @@ def _resolve_season_core(
     ordinal_hint = marker if marker is not None else _title_suffix_number(candidates)
 
     # 1. 季名对齐（强证据）：标题片段 + 序号词，同时命中者优先
+    #    - 片段分用「有区分力的片段」（_discriminating_fragment_score）：
+    #      季名整段包含作品名（如 "Classroom of the Elite 5th Season"）只是命名习惯，
+    #      不代表这一季就是它，不能因此拿高分。
+    #    - 序号词看「季名自己写明的季号是否等于文件季标/标题尾数」：这能穿透
+    #      "Act II S2 实为 TMDB S4" 这类重编号。
     scored = []
     for number, count, names, _air in parsed:
-        frag = _name_fragment_score(candidates, names)
+        disc = _discriminating_fragment_score(disc_candidates, names)
         ordinal_hit = bool(
-            ordinal_hint is not None
-            and ordinal_hint == number
-            and _ordinal_in_names(number, names)
+            ordinal_hint is not None and _ordinal_in_names(ordinal_hint, names)
         )
-        if frag >= MIN_FRAGMENT or ordinal_hit:
-            scored.append((frag, ordinal_hit, number, names))
+        if disc >= MIN_FRAGMENT or ordinal_hit:
+            scored.append((disc, ordinal_hit, number, names))
     if scored:
         def _year_bonus(item) -> int:
-            _frag, _o, number, _names = item
+            _disc, _o, number, _names = item
             info = by_number.get(number)
             return 1 if (file_year and info and _air_year_matches(info[3], file_year)) else 0
 
         def _rank(item):
-            frag, ordinal_hit, _number, _names = item
-            has_frag = frag >= MIN_FRAGMENT
-            # 标题片段与序号词同时命中 > 仅标题片段 > 仅序号词；三者同分时年份吻合者优先
-            tier = 2 if (has_frag and ordinal_hit) else (1 if has_frag else 0)
-            return (tier, frag, _year_bonus(item))
+            disc, ordinal_hit, _number, _names = item
+            has_frag = disc >= MIN_FRAGMENT
+            # 序号词与片段同时命中 > 仅序号词 > 仅有区分力的片段；
+            # 「季名含作品全名」已被 disc 扣成 0，不会再靠它抢到层级。
+            # 文件名季标/标题尾数是硬线索，其对应的序号词证据要压过无序号的一般片段。
+            tier = 3 if (has_frag and ordinal_hit) else (2 if ordinal_hit else (1 if has_frag else 0))
+            return (tier, disc, _year_bonus(item))
 
-        # 并列判定看 (tier, frag, year)：季号大小不能用来「打破并列」（否则会把
+        # 并列判定看 (tier, disc, year)：季号大小不能用来「打破并列」（否则会把
         # 无区分度的情况悄悄判成 S1），但文件名年份是真实证据，可只在同分时优先选年份吻合的季。
         scored.sort(key=lambda item: (_rank(item), -item[2]), reverse=True)
         top = scored[0]
         runner_up = scored[1] if len(scored) > 1 else None
         if runner_up is None or _rank(top) != _rank(runner_up):
-            frag, ordinal_hit, number, names = top
+            disc, ordinal_hit, number, names = top
             season_info = by_number[number]
             count = season_info[1]
             episode = raw_episode
@@ -615,7 +721,7 @@ def _resolve_season_core(
             return _decision(number, episode, "name-match", detail)
 
         # 并列：说明候选标题里缺区分信息，记下来方便排查
-        tied = "、".join(f"S{number}={frag}" for frag, _o, number, _n in scored[:3])
+        tied = "、".join(f"S{number}={disc}" for disc, _o, number, _n in scored[:3])
         notes.append(f"季名对齐并列（{tied}），不采信")
 
     # 2. 标题尾数：只有当某一季的季名与标题高度重合时才采纳（序号词命中已在第 1 步处理）
