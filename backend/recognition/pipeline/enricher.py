@@ -25,6 +25,16 @@ class EnrichmentStage:
                 ctx.log(f"┣ 🚀 [数据中心] 资料缺失(空壳记录)，正在自动固化档案...")
                 await ctx.full_db.fetch_and_ingest(m_id, m_type, ctx.logs)
                 archive = await ctx.full_db.get_deep_meta(m_id, m_type)
+            elif TmdbMateFullManager.should_auto_heal_on_ingest(archive):
+                old_title = archive.get("custom_title")
+                ctx.log(f"┣ 🩹 [名称自愈] 锁定名含日文假名（{old_title}），检查 TMDB 是否已补全中文标题...")
+                await ctx.full_db.fetch_and_ingest(m_id, m_type, ctx.logs, force=True)
+                archive = await ctx.full_db.get_deep_meta(m_id, m_type)
+                new_title = (archive or {}).get("custom_title")
+                if archive and new_title != old_title:
+                    ctx.log(f"┣ ✅ [名称自愈] 锁定名已更新: {old_title} → {new_title}")
+                else:
+                    ctx.log(f"┣ ⏸️ [名称自愈] TMDB 暂无可用中文标题，保留原锁定名")
 
             if archive:
                 # 日志记录

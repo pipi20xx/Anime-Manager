@@ -56,6 +56,10 @@ class ConfigManager:
             "self_heal": {
                 "enabled": True,
                 "region_order": ["CN", "SG", "HK", "TW"],
+                # 追剧识别时自动自愈：识别到已有档案且锁定名含假名时，自动重新抓取 TMDB 尝试修复（默认关闭）
+                "auto_on_ingest": False,
+                # 同一条记录两次自动自愈尝试的最小间隔（小时），防止同一批文件重复请求 TMDB
+                "auto_on_ingest_cooldown_hours": 24,
             },
             "simplified": {
                 "enabled": False,

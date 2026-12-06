@@ -1,12 +1,12 @@
 import json
 import os
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 from logger import log_audit
 from .models import TmdbDeepMeta
 from .database import TmdbFullDB
-from .ingestor import TmdbFullIngestor
+from .ingestor import TmdbFullIngestor, has_japanese_kana
 from .browser import TmdbFullBrowser
 from .classifier import TmdbFullClassifier
 from .matcher import TmdbFullMatcher
@@ -144,6 +144,45 @@ class TmdbMateFullManager:
             logger.warning(f"{media_type}/{tmdb_id} 入库任务失败。")
             
         return success
+
+    @staticmethod
+    def should_auto_heal_on_ingest(archive: Optional[Dict[str, Any]]) -> bool:
+        """追剧识别时是否需要对该「日语锁定名」做一次自动自愈（事件驱动，非定时）。
+
+        条件：
+        - self_heal.enabled 与 auto_on_ingest 开关均开启
+        - 档案是锁定名（is_custom）且锁定名含日文假名（日语为主）
+        - 距上次 updated_at 已超过 auto_on_ingest_cooldown_hours（防同一批文件重复打 TMDB）
+        """
+        if not isinstance(archive, dict):
+            return False
+        from config_manager import ConfigManager
+        heal_cfg = (ConfigManager.get_tmdb_full_config() or {}).get("self_heal", {}) or {}
+        if not heal_cfg.get("enabled", True):
+            return False
+        if not heal_cfg.get("auto_on_ingest"):
+            return False
+        if not archive.get("is_custom"):
+            return False
+        if not has_japanese_kana(archive.get("custom_title")):
+            return False
+        try:
+            cooldown_hours = float(heal_cfg.get("auto_on_ingest_cooldown_hours", 24) or 24)
+        except (TypeError, ValueError):
+            cooldown_hours = 24.0
+        if cooldown_hours <= 0:
+            return True
+        updated = archive.get("updated_at")
+        if isinstance(updated, str):
+            try:
+                updated = datetime.fromisoformat(updated.replace("Z", "+00:00"))
+            except ValueError:
+                updated = None
+        if isinstance(updated, datetime):
+            now = datetime.now(updated.tzinfo) if updated.tzinfo is not None else datetime.now()
+            if now - updated < timedelta(hours=cooldown_hours):
+                return False
+        return True
 
     @staticmethod
     async def browse_deep_meta(

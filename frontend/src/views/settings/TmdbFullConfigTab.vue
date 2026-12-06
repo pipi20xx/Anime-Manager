@@ -31,7 +31,7 @@ const DEFAULT = {
   fetch: { language: 'zh-CN', append_to_response: ['alternative_titles', 'keywords', 'translations', 'credits'], timeout_seconds: 20 },
   title: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default', 'original'], prefer_original_when_cn_zh: true, lock_on_ingest: true },
   overview: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default'] },
-  self_heal: { enabled: true, region_order: ['CN', 'SG', 'HK', 'TW'] },
+  self_heal: { enabled: true, region_order: ['CN', 'SG', 'HK', 'TW'], auto_on_ingest: false, auto_on_ingest_cooldown_hours: 24 },
   simplified: { enabled: false, mode: 't2s' },
   online: { language: 'zh-CN', search_language: 'zh-CN', timeout_seconds: 10, append_to_response: ['credits', 'external_ids', 'images'], include_image_language: 'en,null', cache: { enabled: true, search_ttl_hours: 6, detail_ttl_hours: 168, season_ttl_hours: 6, alt_titles_ttl_hours: 6 } },
 }
@@ -78,6 +78,8 @@ function ensureShape() {
   if (!Array.isArray(cfg.overview.fallback)) cfg.overview.fallback = [...DEFAULT.overview.fallback]
   if (cfg.self_heal.enabled == null) cfg.self_heal.enabled = true
   if (!Array.isArray(cfg.self_heal.region_order)) cfg.self_heal.region_order = [...DEFAULT.self_heal.region_order]
+  if (cfg.self_heal.auto_on_ingest == null) cfg.self_heal.auto_on_ingest = false
+  if (cfg.self_heal.auto_on_ingest_cooldown_hours == null) cfg.self_heal.auto_on_ingest_cooldown_hours = 24
   cfg.simplified ||= {}
   if (cfg.simplified.enabled == null) cfg.simplified.enabled = false
   if (!cfg.simplified.mode) cfg.simplified.mode = 't2s'
@@ -191,6 +193,8 @@ async function save() {
         self_heal: {
           enabled: !!cfg.self_heal.enabled,
           region_order: (cfg.self_heal.region_order || []).filter(Boolean),
+          auto_on_ingest: !!cfg.self_heal.auto_on_ingest,
+          auto_on_ingest_cooldown_hours: Number(cfg.self_heal.auto_on_ingest_cooldown_hours) || 24,
         },
         simplified: {
           enabled: !!cfg.simplified.enabled,
@@ -364,6 +368,8 @@ onMounted(() => {
       <SectionHeader card-title icon="mdi-auto-fix" title="日语锁定名自愈" />
       <v-card-text class="pa-4">
         <v-switch v-model="cfg.self_heal.enabled" label="启用：锁定名含日文假名时，按下面顺序重选非假名标题（取不到则保留原名）" color="primary" density="compact" hide-details class="mb-2" />
+        <v-switch v-model="cfg.self_heal.auto_on_ingest" label="追剧入库时自动自愈：识别到已有档案且锁定名含假名时，自动重新抓取 TMDB 尝试修复（会修改名称）" color="primary" density="compact" hide-details class="mb-2" />
+        <v-text-field v-if="cfg.self_heal.auto_on_ingest" v-model="cfg.self_heal.auto_on_ingest_cooldown_hours" type="number" label="自动自愈冷却时间（小时）" density="compact" variant="outlined" hide-details hint="同一条记录两次自动自愈尝试的最小间隔，防止同一批文件重复请求 TMDB" persistent-hint class="mb-2" style="max-width: 260px" />
         <div class="text-caption text-medium-emphasis mb-2">自愈地区顺序（越靠前优先级越高；直接拖动卡片调整顺序）</div>
         <div class="region-card-grid">
           <div

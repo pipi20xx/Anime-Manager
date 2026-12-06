@@ -47,12 +47,12 @@ class OfflineDAO:
         return await MetaCacheManager.get(key)
 
     @staticmethod
-    async def fetch_and_ingest(tmdb_id: str, media_type: str, logs: List[str]):
+    async def fetch_and_ingest(tmdb_id: str, media_type: str, logs: List[str], force: bool = False):
         """
         从 TMDB 获取全量数据并补全离线索引。
         """
         logs.append(f"[数据中心] 💉 正在离线化存储档案...")
-        await TmdbMateFullManager.fetch_and_ingest(tmdb_id, media_type)
+        await TmdbMateFullManager.fetch_and_ingest(tmdb_id, media_type, force=force)
 
     @staticmethod
     async def calculate_secondary_category(tmdb_id: str, media_type: str) -> str:
