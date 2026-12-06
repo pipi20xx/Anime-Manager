@@ -60,13 +60,13 @@ const CONDITION_FIELDS = [
 
 // 档案级条件展示（键同二级分类规则 criteria；值经映射缓存翻译为名称）
 const ARCHIVE_FIELDS: { key: string; label: string; map?: 'genres' | 'companies' | 'keywords' | 'countries' | 'languages' }[] = [
-  { key: 'title', label: '标题' },
   { key: 'genre_ids', label: '流派', map: 'genres' },
-  { key: 'company_ids', label: '公司', map: 'companies' },
+  { key: 'company_ids', label: '制作公司', map: 'companies' },
   { key: 'keyword_ids', label: '关键词', map: 'keywords' },
-  { key: 'origin_country', label: '国家', map: 'countries' },
-  { key: 'original_language', label: '语言', map: 'languages' },
-  { key: 'year', label: '年份' },
+  { key: 'origin_country', label: '原始国家', map: 'countries' },
+  { key: 'original_language', label: '原始语言', map: 'languages' },
+  { key: 'title', label: '名称匹配' },
+  { key: 'year', label: '年份/范围' },
 ]
 
 function getConditionLines(item: any): { label: string; value: string; unset: boolean }[] {
@@ -297,9 +297,10 @@ async function removeBlockItem(id: number) {
           </v-col>
         </v-row>
 
-        <!-- 档案条件：按作品 TMDB 档案匹配（同二级分类规则的条件维度） -->
-        <div class="text-subtitle-2 font-weight-medium mb-2 mt-4">档案条件（按作品 TMDB 档案匹配）</div>
-        <ArchiveCriteriaFields v-model="archiveCriteria" />
+        <!-- 档案条件：按作品 TMDB 档案匹配（标题由共用组件统一渲染） -->
+        <div class="mt-4">
+          <ArchiveCriteriaFields v-model="archiveCriteria" />
+        </div>
 
         <div class="text-caption text-medium-emphasis mt-2">
           多个条件需同时满足；全部留空 = 屏蔽整部作品（订阅同步标记已下载）；

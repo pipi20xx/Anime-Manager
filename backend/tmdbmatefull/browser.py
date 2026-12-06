@@ -2,7 +2,8 @@ from typing import Dict, Any, List, Optional
 import logging
 from datetime import datetime
 from sqlmodel import select, col, or_
-from sqlalchemy import func
+from sqlalchemy import func, not_, and_, cast, Text
+from sqlalchemy.dialects.postgresql import array as pg_array, ARRAY as PG_ARRAY
 from .models import TmdbDeepMeta, RefGenre, RefCompany, RefKeyword
 from .database import TmdbFullDB
 
@@ -14,8 +15,41 @@ class TmdbFullBrowser:
     """
 
     @staticmethod
-    async def browse(page: int = 1, page_size: int = 20, search: str = None) -> Dict[str, Any]:
-        """分页浏览并支持全字段搜索"""
+    def _parse_id_list(val) -> list:
+        """把 '16,10749' / [16,10749] 这类来源归一为 int 列表（非法项丢弃）"""
+        if not val:
+            return []
+        raw = val if isinstance(val, (list, tuple)) else str(val).split(",")
+        out = []
+        for x in raw:
+            try:
+                out.append(int(str(x).strip()))
+            except (TypeError, ValueError):
+                pass
+        return out
+
+    @staticmethod
+    async def browse(
+        page: int = 1,
+        page_size: int = 20,
+        search: str = None,
+        media_type: str = None,
+        genre_ids=None,
+        company_ids=None,
+        keyword_ids=None,
+        origin_country=None,
+        original_language=None,
+        title=None,
+        year_from: int = None,
+        year_to: int = None,
+        title_lang: str = None,
+    ) -> Dict[str, Any]:
+        """分页浏览并支持全字段搜索 + 结构化筛选
+
+        筛选口径与「二级分类规则 / 添加屏蔽条目-档案条件」完全一致
+        （见 TmdbFullClassifier._check_rule_match）：流派/公司/关键词/国家 为集合交集，
+        语言为精确多值，年份为单值/区间，名称为多关键词子串任一命中。
+        """
         try:
             async with await TmdbFullDB.get_session() as session:
                 # 1. 字典预查 (找出匹配搜索词的 ID)
@@ -46,6 +80,70 @@ class TmdbFullBrowser:
                     for cid in matching_ids["companies"]: conditions.append(TmdbDeepMeta.company_ids.contains([int(cid)]))
                     for kid in matching_ids["keywords"]: conditions.append(TmdbDeepMeta.keyword_ids.contains([int(kid)]))
                     stmt = stmt.where(or_(*conditions))
+
+                # 2.1 结构化筛选（与搜索之间为 AND；流派/关键词内部为「任一命中」）
+                if media_type in ("movie", "tv"):
+                    stmt = stmt.where(TmdbDeepMeta.media_type == media_type)
+
+                gid_list = TmdbFullBrowser._parse_id_list(genre_ids)
+                if gid_list:
+                    # 数组有交集即命中（genre_ids && ARRAY[...]），可走 GIN 索引
+                    stmt = stmt.where(TmdbDeepMeta.genre_ids.op("&&")(pg_array(gid_list)))
+
+                kid_list = TmdbFullBrowser._parse_id_list(keyword_ids)
+                if kid_list:
+                    stmt = stmt.where(TmdbDeepMeta.keyword_ids.op("&&")(pg_array(kid_list)))
+
+                cid_list = TmdbFullBrowser._parse_id_list(company_ids)
+                if cid_list:
+                    stmt = stmt.where(TmdbDeepMeta.company_ids.op("&&")(pg_array(cid_list)))
+
+                # 国家：代码数组交集，或 full_data 里 production_countries[].name 命中（兼容中文国家名）
+                if origin_country:
+                    c_vals = [x.strip() for x in str(origin_country).split(",") if x.strip()]
+                    if c_vals:
+                        # 两侧统一转 text[]，避免列在个别库为 varchar[] / text[] 时 && 类型不匹配
+                        c_arr = cast(pg_array(c_vals), PG_ARRAY(Text))
+                        country_conds = [cast(TmdbDeepMeta.origin_country, PG_ARRAY(Text)).op("&&")(c_arr)]
+                        for v in c_vals:
+                            country_conds.append(
+                                cast(TmdbDeepMeta.full_data["production_countries"], Text).ilike(f'%"{v}"%')
+                            )
+                        stmt = stmt.where(or_(*country_conds))
+
+                # 语言：精确多值（任一命中）
+                if original_language:
+                    l_vals = [x.strip() for x in str(original_language).split(",") if x.strip()]
+                    if l_vals:
+                        stmt = stmt.where(TmdbDeepMeta.original_language.in_(l_vals))
+
+                # 名称：多关键词逗号分隔，任一子串命中（字符大小写不敏感），标题取固定名优先
+                if title:
+                    kws = [k.strip() for k in str(title).replace("，", ",").split(",") if k.strip()]
+                    if kws:
+                        t_expr = func.coalesce(TmdbDeepMeta.custom_title, TmdbDeepMeta.title)
+                        stmt = stmt.where(or_(*[t_expr.ilike(f"%{k}%") for k in kws]))
+
+                if year_from is not None:
+                    stmt = stmt.where(col(TmdbDeepMeta.first_air_date) >= str(year_from))
+                if year_to is not None:
+                    stmt = stmt.where(col(TmdbDeepMeta.first_air_date) <= f"{year_to}-12-31")
+
+                # 标题语言：只判断锁定名称（custom_title，入库即锁定），不看 title / original_language
+                # zh     = 锁定名含汉字且不含假名
+                # non_zh = 不满足「含汉字且不含假名」
+                # ja     = 锁定名含日文假名（平假名/片假名）
+                if title_lang in ("zh", "non_zh", "ja"):
+                    locked = func.coalesce(TmdbDeepMeta.custom_title, "")
+                    han = locked.regexp_match("[\u3400-\u4dbf\u4e00-\u9fff]")
+                    kana = locked.regexp_match("[\u3040-\u30ff\uff66-\uff9d]")
+                    if title_lang == "ja":
+                        lang_cond = kana
+                    elif title_lang == "zh":
+                        lang_cond = and_(han, not_(kana))
+                    else:  # non_zh
+                        lang_cond = not_(and_(han, not_(kana)))
+                    stmt = stmt.where(lang_cond)
 
                 # 3. 计算总数
                 count_stmt = select(func.count()).select_from(stmt.subquery())

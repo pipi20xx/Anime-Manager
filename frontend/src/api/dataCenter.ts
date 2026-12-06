@@ -34,8 +34,22 @@ export const dataCenterApi = {
     api.delete<any>(`/api/tmdb_full/rules/${ruleId}`),
 
   // ===== 离线库元数据浏览 =====
-  /** 分页浏览离线库元数据 */
-  browseMeta: (params?: { page?: number; page_size?: number; search?: string }) =>
+  /** 分页浏览离线库元数据（支持档案条件 + 媒体类型/中文 筛选） */
+  browseMeta: (params?: {
+    page?: number
+    page_size?: number
+    search?: string
+    media_type?: string
+    genre_ids?: string
+    company_ids?: string
+    keyword_ids?: string
+    origin_country?: string
+    original_language?: string
+    title?: string
+    year_from?: number
+    year_to?: number
+    title_lang?: string
+  }) =>
     api.get<any>('/api/tmdb_full/list', { params }),
 
   /** 导出映射字典 (流派/公司/关键词) */

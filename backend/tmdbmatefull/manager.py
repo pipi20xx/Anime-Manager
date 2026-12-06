@@ -146,9 +146,35 @@ class TmdbMateFullManager:
         return success
 
     @staticmethod
-    async def browse_deep_meta(page: int = 1, page_size: int = 20, search: str = None) -> Dict[str, Any]:
-        """[检索] 调度 Browser 分页浏览数据"""
-        return await TmdbFullBrowser.browse(page, page_size, search)
+    async def browse_deep_meta(
+        page: int = 1,
+        page_size: int = 20,
+        search: str = None,
+        media_type: str = None,
+        genre_ids=None,
+        company_ids=None,
+        keyword_ids=None,
+        origin_country=None,
+        original_language=None,
+        title=None,
+        year_from: int = None,
+        year_to: int = None,
+        title_lang: str = None,
+    ) -> Dict[str, Any]:
+        """[检索] 调度 Browser 分页浏览数据（支持档案条件筛选）"""
+        return await TmdbFullBrowser.browse(
+            page, page_size, search,
+            media_type=media_type,
+            genre_ids=genre_ids,
+            company_ids=company_ids,
+            keyword_ids=keyword_ids,
+            origin_country=origin_country,
+            original_language=original_language,
+            title=title,
+            year_from=year_from,
+            year_to=year_to,
+            title_lang=title_lang,
+        )
 
     @staticmethod
     async def browse_deep_meta_export() -> Dict[str, Any]:

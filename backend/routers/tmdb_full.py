@@ -214,12 +214,34 @@ async def refresh_all_metadata(
 async def list_full_meta(
     page: int = Query(1),
     page_size: int = Query(20),
-    search: str = Query(None)
+    search: str = Query(None),
+    media_type: Optional[str] = Query(None, description="媒体类型: movie / tv"),
+    genre_ids: Optional[str] = Query(None, description="流派 ID，逗号分隔，交集命中"),
+    company_ids: Optional[str] = Query(None, description="公司 ID，逗号分隔，交集命中"),
+    keyword_ids: Optional[str] = Query(None, description="关键词 ID，逗号分隔，交集命中"),
+    origin_country: Optional[str] = Query(None, description="国家代码/名称，逗号分隔，交集命中"),
+    original_language: Optional[str] = Query(None, description="原始语言代码，逗号分隔，任一命中"),
+    title: Optional[str] = Query(None, description="名称关键词，逗号分隔，任一子串命中"),
+    year_from: Optional[int] = Query(None, description="首播年份起（含）"),
+    year_to: Optional[int] = Query(None, description="首播年份止（含）"),
+    title_lang: Optional[str] = Query(None, description="标题语言(只判断锁定名): zh=仅中文 / non_zh=仅非中文 / ja=仅日语"),
 ):
     """
-    分页并支持搜索地查看本地 FullDB 中的详细元数据。
+    分页并支持搜索 + 档案条件（流派/公司/关键词/国家/语言/名称/年份）+ 媒体类型/标题语言 筛选地查看本地 FullDB。
     """
-    return await TmdbMateFullManager.browse_deep_meta(page, page_size, search)
+    return await TmdbMateFullManager.browse_deep_meta(
+        page, page_size, search,
+        media_type=media_type,
+        genre_ids=genre_ids,
+        company_ids=company_ids,
+        keyword_ids=keyword_ids,
+        origin_country=origin_country,
+        original_language=original_language,
+        title=title,
+        year_from=year_from,
+        year_to=year_to,
+        title_lang=title_lang,
+    )
 
 @router.get("/export_dict", summary="导出映射字典")
 async def export_reference_dictionary():

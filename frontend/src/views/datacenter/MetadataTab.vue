@@ -7,7 +7,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { dataCenterApi } from '@/api'
 import { useNotification, useConfirm, getImg, useMappingCache } from '@/composables'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { EmptyState, DialogTitle, ArchiveCriteriaFields } from '@/components/common'
 
 const { success, error: showError, warning } = useNotification()
 const { confirm } = useConfirm()
@@ -21,6 +21,96 @@ const browserSearch = ref('')
 const browserLoading = ref(false)
 const browserHasMore = ref(true)
 const BROWSE_PAGE_SIZE = 20
+
+// --- 筛选：媒体类型 / 标题语言（独立控件） + 档案条件（复用 ArchiveCriteriaFields，按作品 TMDB 档案匹配）---
+const filters = reactive({
+  media_type: undefined as string | undefined,
+  title_lang: undefined as string | undefined,
+})
+const mediaTypeFilter = ref<'all' | 'movie' | 'tv'>('all')
+const titleLangFilter = ref<'all' | 'zh' | 'non_zh' | 'ja'>('all')
+
+// 档案条件：流派/公司/关键词/国家/语言/名称/年份，键同二级分类规则 criteria，
+// 与「添加屏蔽条目」共用同一个 ArchiveCriteriaFields 组件与匹配口径。
+const archiveCriteria = ref<Record<string, any>>({})
+const showArchivePanel = ref(false)
+let filterTimer: ReturnType<typeof setTimeout> | null = null
+let suppressArchiveWatch = false
+
+const titleLangOptions = [
+  { title: '全部', value: 'all' },
+  { title: '仅中文', value: 'zh' },
+  { title: '仅非中文', value: 'non_zh' },
+  { title: '仅日语', value: 'ja' },
+]
+
+const ARCHIVE_KEYS = ['genre_ids', 'company_ids', 'keyword_ids', 'origin_country', 'original_language', 'title', 'year']
+const activeArchiveCount = computed(() =>
+  ARCHIVE_KEYS.filter((k) => {
+    const v = archiveCriteria.value?.[k]
+    return v !== undefined && v !== null && String(v).trim() !== ''
+  }).length,
+)
+
+const activeFilterCount = computed(() => {
+  let n = activeArchiveCount.value
+  if (filters.media_type) n++
+  if (filters.title_lang) n++
+  return n
+})
+
+// 档案条件 → 查询参数（年份 single/range 统一转 year_from / year_to）
+function buildArchiveParams(): Record<string, any> {
+  const c = archiveCriteria.value || {}
+  const p: Record<string, any> = {}
+  for (const k of ['genre_ids', 'company_ids', 'keyword_ids', 'origin_country', 'original_language', 'title']) {
+    const v = c[k]
+    if (v !== undefined && v !== null && String(v).trim() !== '') p[k] = String(v).trim()
+  }
+  const y = c.year !== undefined && c.year !== null ? String(c.year).trim() : ''
+  if (y) {
+    if (y.includes('-')) {
+      const [a, b] = y.split('-')
+      if (a && !isNaN(Number(a))) p.year_from = Number(a)
+      if (b && !isNaN(Number(b))) p.year_to = Number(b)
+    } else if (!isNaN(Number(y))) {
+      p.year_from = Number(y); p.year_to = Number(y)
+    }
+  }
+  return p
+}
+
+function applyFilters(immediate = false) {
+  if (filterTimer) clearTimeout(filterTimer)
+  if (immediate) { fetchBrowserData(false); return }
+  filterTimer = setTimeout(() => fetchBrowserData(false), 350)
+}
+
+function onMediaTypeChange(val: any) {
+  mediaTypeFilter.value = val
+  filters.media_type = val === 'all' ? undefined : val
+  applyFilters(true)
+}
+
+function onTitleLangChange(val: 'all' | 'zh' | 'non_zh' | 'ja') {
+  titleLangFilter.value = val || 'all'
+  filters.title_lang = val === 'all' ? undefined : val
+  applyFilters(true)
+}
+
+// 档案条件变化 → 防抖重查（重新从第 1 页开始）
+watch(archiveCriteria, () => { if (!suppressArchiveWatch) applyFilters() }, { deep: true })
+
+function clearFilters() {
+  suppressArchiveWatch = true
+  filters.media_type = undefined
+  filters.title_lang = undefined
+  mediaTypeFilter.value = 'all'
+  titleLangFilter.value = 'all'
+  archiveCriteria.value = {}
+  suppressArchiveWatch = false
+  applyFilters(true)
+}
 
 // --- 编辑弹窗 ---
 const showEditModal = ref(false)
@@ -116,7 +206,12 @@ async function fetchBrowserData(append = false) {
   if (!append) { browserPage.value = 1; browserData.value = []; browserHasMore.value = true }
   browserLoading.value = true
   try {
-    const res = await dataCenterApi.browseMeta({ page: browserPage.value, page_size: BROWSE_PAGE_SIZE, search: browserSearch.value || undefined })
+    const params: any = { page: browserPage.value, page_size: BROWSE_PAGE_SIZE }
+    if (browserSearch.value) params.search = browserSearch.value
+    if (filters.media_type) params.media_type = filters.media_type
+    Object.assign(params, buildArchiveParams())
+    if (filters.title_lang) params.title_lang = filters.title_lang
+    const res = await dataCenterApi.browseMeta(params)
     const items = res?.items || []
     browserTotal.value = res?.total || 0
     if (items.length < BROWSE_PAGE_SIZE) browserHasMore.value = false
@@ -211,12 +306,13 @@ onMounted(() => {
 
 onUnmounted(() => {
   cleanupObserver()
+  if (filterTimer) clearTimeout(filterTimer)
 })
 </script>
 
 <template>
-  <!-- 工具栏 -->
-  <div class="d-flex ga-2 mb-4 flex-wrap align-center">
+  <!-- 工具栏：搜索 + 媒体类型 + 标题语言 + 档案条件开关 -->
+  <div class="d-flex ga-2 mb-3 flex-wrap align-center">
     <v-text-field
       v-model="browserSearch"
       label="搜索标题或 TMDB ID..."
@@ -224,9 +320,42 @@ onUnmounted(() => {
       clearable hide-details class="flex-grow-1" style="min-width: 200px"
       @keyup.enter="searchBrowse" @click:clear="browserSearch = ''; searchBrowse()"
     />
+    <v-btn-toggle
+      v-model="mediaTypeFilter"
+      density="compact" variant="outlined" divided mandatory
+      class="flex-shrink-0"
+      @update:model-value="onMediaTypeChange"
+    >
+      <v-btn value="all" size="small">全部</v-btn>
+      <v-btn value="movie" size="small" prepend-icon="mdi-movie-open-outline">电影</v-btn>
+      <v-btn value="tv" size="small" prepend-icon="mdi-television-classic">剧集</v-btn>
+    </v-btn-toggle>
+    <v-select
+      v-model="titleLangFilter"
+      :items="titleLangOptions"
+      label="标题语言"
+      density="compact" variant="outlined" hide-details
+      class="flex-grow-0" style="width: 130px"
+      @update:model-value="onTitleLangChange"
+    />
+    <v-btn
+      variant="tonal"
+      :color="activeArchiveCount ? 'primary' : undefined"
+      :prepend-icon="showArchivePanel ? 'mdi-chevron-up' : 'mdi-filter-variant'"
+      @click="showArchivePanel = !showArchivePanel"
+    >档案条件{{ activeArchiveCount ? ` (${activeArchiveCount})` : '' }}</v-btn>
+    <v-btn v-if="activeFilterCount" size="small" variant="text" color="error" prepend-icon="mdi-filter-off-outline" @click="clearFilters">清除筛选 ({{ activeFilterCount }})</v-btn>
     <v-btn color="warning" variant="tonal" prepend-icon="mdi-refresh" @click="showRefreshModal = true">全量刷新</v-btn>
     <v-btn variant="tonal" color="primary" prepend-icon="mdi-plus" @click="openCreate">手动新增</v-btn>
   </div>
+
+  <!-- 档案条件面板（复用 ArchiveCriteriaFields：按作品 TMDB 档案匹配，与「添加屏蔽条目」同一套条件） -->
+  <v-card v-if="showArchivePanel" class="glass-card pa-3 mb-4" variant="flat">
+    <ArchiveCriteriaFields v-model="archiveCriteria" />
+    <div class="text-caption text-medium-emphasis mt-2">
+      多个条件需同时满足；全部留空 = 不按档案筛选。条件语义与「添加屏蔽条目 → 档案条件」完全一致。
+    </div>
+  </v-card>
 
   <!-- 卡片网格 -->
   <v-skeleton-loader v-if="browserLoading && browserData.length === 0" type="card@6" />
@@ -258,7 +387,9 @@ onUnmounted(() => {
         </span>
       </div>
       <div class="media-card__info">
-        <div class="media-card__title" :title="item.title || item.name">{{ item.title || item.name || '-' }}</div>
+        <div class="media-card__title" :title="item.title || item.name">
+          <v-icon v-if="item.custom_title" size="13" color="warning" class="mr-1" aria-label="已锁定名称">mdi-lock</v-icon>{{ item.title || item.name || '-' }}
+        </div>
         <div class="media-card__year">{{ item.first_air_date?.slice(0, 4) || item.year || '-' }}</div>
       </div>
       <div class="media-card__actions">

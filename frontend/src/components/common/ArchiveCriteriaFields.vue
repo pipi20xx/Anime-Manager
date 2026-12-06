@@ -1,10 +1,20 @@
 <script setup lang="ts">
 /**
- * ArchiveCriteriaFields — 作品档案级匹配条件编辑
+ * ArchiveCriteriaFields — 作品档案级匹配条件编辑（全站唯一共用组件）
  *
- * 与二级分类规则（数据中心 RulesTab）同一套条件维度与交互：
- * 流派/公司/关键词（远程搜索多选，可输入 ID 回车添加）、国家/语言（预载选项多选）、
- * 标题关键词/年份（手输，年份支持 2020 或 2020-2024 区间）。
+ * 【单一来源】「档案条件（按作品 TMDB 档案匹配）」的编辑 UI 全部收口到本组件。
+ * 当前引用方（改这里 = 全站同步生效，无需逐页改）：
+ *   1. 数据中心 → 二级分类规则（RulesTab）
+ *   2. 订阅 → 添加屏蔽条目（TmdbBlocklistModal）
+ *   3. 数据中心 → 元数据资产筛选（MetadataTab）
+ * 字段与措辞均由本组件统一维护：流派 / 制作公司 / 关键词 / 原始国家 / 原始语言 / 名称匹配 / 年份/范围。
+ *
+ * 匹配口径（与后端 ARCHIVE_CONDITION_KEYS / TmdbFullClassifier._check_rule_match 一致）：
+ * - 流派/公司/关键词/国家：逗号分隔多值，集合交集（任一命中）
+ * - 语言：精确多值（任一命中）
+ * - 名称匹配：作品标题子串，取值顺序 custom_title（锁定名，优先）→ title（官方标题）；
+ *             不含 original_title（原始标题）/ 别名 / 简介；忽略大小写，多词逗号任一命中
+ * - 年份/范围：如 2024 或 2020-2025（闭区间）
  * modelValue 为逗号分隔字符串字典，键同后端 ARCHIVE_CONDITION_KEYS / 分类规则 criteria。
  */
 import { ref, computed, watch, onMounted } from 'vue'
@@ -13,7 +23,15 @@ import { useMappingCache } from '@/composables/useDataCenter'
 
 const props = withDefaults(defineProps<{
   modelValue?: Record<string, any> | null
-}>(), { modelValue: () => ({}) })
+  /** 是否在顶部显示标准标题（默认显示，保证三处措辞一致） */
+  showTitle?: boolean
+  /** 标题文案，默认即全站统一措辞 */
+  title?: string
+}>(), {
+  modelValue: () => ({}),
+  showTitle: true,
+  title: '档案条件（按作品 TMDB 档案匹配）',
+})
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: Record<string, any>): void }>()
 
@@ -139,6 +157,7 @@ async function remoteSearch(type: 'genre' | 'company' | 'keyword', query: string
 </script>
 
 <template>
+  <div v-if="showTitle" class="text-subtitle-2 font-weight-medium mb-2">{{ title }}</div>
   <v-combobox
     v-model="selectedGenreIds"
     :items="genreItems"
@@ -226,6 +245,15 @@ async function remoteSearch(type: 'genre' | 'company' | 'keyword', query: string
     class="mb-3"
   />
 
-  <v-text-field v-model="criteriaTitle" label="名称匹配" placeholder="匹配标题关键词" variant="outlined" density="compact" class="mb-3" />
+  <v-text-field
+    v-model="criteriaTitle"
+    label="名称匹配"
+    placeholder="匹配作品名称关键词（锁定名优先）"
+    variant="outlined"
+    density="compact"
+    class="mb-3"
+    persistent-hint
+    hint="匹配顺序：锁定名（custom_title，优先）→ 官方标题（title）；多个关键词用逗号分隔，任一命中（忽略大小写）"
+  />
   <v-text-field v-model="criteriaYear" label="年份/范围" placeholder="2024 或 2020-2025" variant="outlined" density="compact" class="mb-1" />
 </template>

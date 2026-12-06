@@ -4,7 +4,7 @@
  *
  * 对标旧前端 SecondaryRuleViewDesktop + ClassifierEditModal:
  * - 规则卡片列表 + 启用/禁用开关
- * - 编辑弹窗：流派/公司/关键词多选（远程搜索），全部字段支持自定义输入（不存在的值直接回车添加）
+ * - 编辑弹窗：匹配条件复用共用组件 ArchiveCriteriaFields（同「添加屏蔽条目 → 档案条件」）
  * - 导入导出、拖拽排序
  * - 卡片内容展示截断
  */
@@ -12,7 +12,7 @@ import { ref, reactive, onMounted, onActivated } from 'vue'
 import { dataCenterApi } from '@/api'
 import { userMappingApi } from '@/api/userMapping'
 import { useNotification, useConfirm, downloadJson, useMappingCache, useDragSort } from '@/composables'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { EmptyState, DialogTitle, ArchiveCriteriaFields } from '@/components/common'
 
 const { success, error: showError, warning } = useNotification()
 const { confirm } = useConfirm()
@@ -38,105 +38,7 @@ const ruleForm = reactive({
   criteria: {} as Record<string, any>,
 })
 
-// ===== 多选字段（用数组而非逗号分隔字符串） =====
-const selectedGenreIds = ref<string[]>([])
-const selectedCompanyIds = ref<string[]>([])
-const selectedKeywordIds = ref<string[]>([])
-const selectedCountryCodes = ref<string[]>([])
-const selectedLanguageCodes = ref<string[]>([])
-
-// 其他文本字段
-const criteriaTitle = ref('')
-const criteriaYear = ref('')
-
-// ===== 远程搜索选项 =====
-const genreSearchLoading = ref(false)
-const genreSearchOptions = ref<any[]>([])
-const companySearchLoading = ref(false)
-const companySearchOptions = ref<any[]>([])
-const keywordSearchLoading = ref(false)
-const keywordSearchOptions = ref<any[]>([])
-
-// ===== 预加载的国家/语言选项 =====
-const countryOptions = ref<any[]>([])
-const languageOptions = ref<any[]>([])
-
-async function loadCountryLanguageOptions() {
-  try {
-    const [countries, languages] = await Promise.all([
-      userMappingApi.getCountries(),
-      userMappingApi.getLanguages(),
-    ])
-    countryOptions.value = (countries as any[]).map((c: any) => ({
-      title: `${c.name_zh || c.name_en || c.name} (${c.code || c.id})`,
-      value: String(c.code || c.id),
-    }))
-    languageOptions.value = (languages as any[]).map((l: any) => ({
-      title: `${l.name_zh || l.name_en || l.name} (${l.code || l.id})`,
-      value: String(l.code || l.id).toLowerCase(),
-    }))
-  } catch (e) { /* ignore */ }
-}
-
-// ===== 远程搜索函数 =====
-async function searchGenres(query: string) {
-  genreSearchLoading.value = true
-  try {
-    const data = await userMappingApi.search({ type: 'genre', q: query || '' })
-    genreSearchOptions.value = (data as any[]).map((r: any) => ({
-      title: `${r.name} (ID:${r.id})${r.source === '用户自定义' ? ' ★' : ''}`,
-      value: String(r.id),
-    }))
-  } catch { genreSearchOptions.value = [] }
-  finally { genreSearchLoading.value = false }
-}
-
-async function searchCompanies(query: string) {
-  companySearchLoading.value = true
-  try {
-    const data = await userMappingApi.search({ type: 'company', q: query || '' })
-    companySearchOptions.value = (data as any[]).map((r: any) => ({
-      title: `${r.name} (ID:${r.id})${r.source === '用户自定义' ? ' ★' : ''}`,
-      value: String(r.id),
-    }))
-  } catch { companySearchOptions.value = [] }
-  finally { companySearchLoading.value = false }
-}
-
-async function searchKeywords(query: string) {
-  keywordSearchLoading.value = true
-  try {
-    const data = await userMappingApi.search({ type: 'keyword', q: query || '' })
-    keywordSearchOptions.value = (data as any[]).map((r: any) => ({
-      title: `${r.name} (ID:${r.id})${r.source === '用户自定义' ? ' ★' : ''}`,
-      value: String(r.id),
-    }))
-  } catch { keywordSearchOptions.value = [] }
-  finally { keywordSearchLoading.value = false }
-}
-
-// ===== criteria 字段 ↔ 多选数组 转换 =====
-function criteriaToFields(criteria: Record<string, any>) {
-  selectedGenreIds.value = splitIds(criteria.genre_ids)
-  selectedCompanyIds.value = splitIds(criteria.company_ids)
-  selectedKeywordIds.value = splitIds(criteria.keyword_ids)
-  selectedCountryCodes.value = splitIds(criteria.origin_country || criteria.country_codes)
-  selectedLanguageCodes.value = splitIds(criteria.original_language)
-  criteriaTitle.value = criteria.title || ''
-  criteriaYear.value = criteria.year || ''
-}
-
-function fieldsToCriteria(): Record<string, any> {
-  const c: Record<string, any> = {}
-  if (selectedGenreIds.value.length) c.genre_ids = selectedGenreIds.value.join(',')
-  if (selectedCompanyIds.value.length) c.company_ids = selectedCompanyIds.value.join(',')
-  if (selectedKeywordIds.value.length) c.keyword_ids = selectedKeywordIds.value.join(',')
-  if (selectedCountryCodes.value.length) c.origin_country = selectedCountryCodes.value.join(',')
-  if (selectedLanguageCodes.value.length) c.original_language = selectedLanguageCodes.value.join(',')
-  if (criteriaTitle.value) c.title = criteriaTitle.value
-  if (criteriaYear.value) c.year = criteriaYear.value
-  return c
-}
+// 匹配条件由共用组件 ArchiveCriteriaFields 维护（直接绑定到 ruleForm.criteria）
 
 function splitIds(ids: string | undefined): string[] {
   if (!ids) return []
@@ -183,30 +85,21 @@ async function fetchRules() {
 
 function resetRuleForm() {
   ruleForm.id = undefined; ruleForm.name = ''; ruleForm.target = 'all'; ruleForm.enabled = true; ruleForm.criteria = {}
-  criteriaToFields({})
-  // 清空搜索选项
-  genreSearchOptions.value = []; companySearchOptions.value = []; keywordSearchOptions.value = []
 }
 
 function openAddRule() {
   resetRuleForm(); isNewRule.value = true; editingRuleIndex.value = -1; showRuleEditModal.value = true
-  // 预加载选项，确保下拉箭头点击即可展开
-  searchGenres(''); searchCompanies(''); searchKeywords('')
 }
 
 function openEditRule(index: number) {
   resetRuleForm(); isNewRule.value = false; editingRuleIndex.value = index
   const raw = rules.value[index]
   Object.assign(ruleForm, { id: raw.id, name: raw.name || '', target: raw.target || 'all', enabled: raw.enabled !== false, criteria: raw.criteria || {} })
-  criteriaToFields(raw.criteria || {})
-  // 预加载选项，确保已选中的值能显示标签，且下拉箭头点击即可展开
-  searchGenres(''); searchCompanies(''); searchKeywords('')
   showRuleEditModal.value = true
 }
 
 async function handleSaveRule() {
   if (!ruleForm.name) { warning('请输入规则名称'); return }
-  ruleForm.criteria = fieldsToCriteria()
   const ruleData = { ...ruleForm }
   if (isNewRule.value) rules.value.push(ruleData)
   else rules.value[editingRuleIndex.value] = ruleData
@@ -255,13 +148,13 @@ async function importRules() {
 
 // ===== 卡片展示 =====
 const CRITERIA_FIELDS: { key: string; label: string; map?: 'genres' | 'companies' | 'keywords' | 'countries' | 'languages' }[] = [
-  { key: 'title', label: '标题' },
   { key: 'genre_ids', label: '流派', map: 'genres' },
-  { key: 'company_ids', label: '公司', map: 'companies' },
+  { key: 'company_ids', label: '制作公司', map: 'companies' },
   { key: 'keyword_ids', label: '关键词', map: 'keywords' },
-  { key: 'origin_country', label: '国家', map: 'countries' },
-  { key: 'original_language', label: '语言', map: 'languages' },
-  { key: 'year', label: '年份' },
+  { key: 'origin_country', label: '原始国家', map: 'countries' },
+  { key: 'original_language', label: '原始语言', map: 'languages' },
+  { key: 'title', label: '名称匹配' },
+  { key: 'year', label: '年份/范围' },
 ]
 
 function getCriteriaLines(rule: any): { label: string; value: string; unrestricted: boolean }[] {
@@ -280,7 +173,7 @@ const targetItems = [
 ]
 
 onMounted(async () => {
-  await Promise.all([fetchRules(), fetchMappingCache(), loadCountryLanguageOptions()])
+  await Promise.all([fetchRules(), fetchMappingCache()])
 })
 onActivated(() => { if (rules.value.length === 0) fetchRules() })
 
@@ -364,113 +257,9 @@ defineExpose({ fetchRules })
         <v-switch v-model="ruleForm.enabled" label="启用" color="primary" density="compact" hide-details class="mb-3" />
 
         <v-divider class="my-3" />
-        <div class="text-subtitle-2 font-weight-bold text-primary mb-2">匹配条件 (AND 逻辑)</div>
 
-        <!-- 流派 — 多选 + 远程搜索 + 自定义输入 -->
-        <v-combobox
-          v-model="selectedGenreIds"
-          :items="genreSearchOptions"
-          :return-object="false"
-          no-filter
-          label="流派"
-          placeholder="搜索选择流派，或输入 ID 回车添加"
-          variant="outlined"
-          density="compact"
-          multiple
-          chips
-          closable-chips
-          clearable
-          :loading="genreSearchLoading"
-          @update:search="searchGenres"
-          @update:menu="(open: boolean) => { if (open && genreSearchOptions.length === 0) searchGenres('') }"
-          class="mb-3"
-        />
-
-        <!-- 制作公司 — 多选 + 远程搜索 + 自定义输入 -->
-        <v-combobox
-          v-model="selectedCompanyIds"
-          :items="companySearchOptions"
-          :return-object="false"
-          no-filter
-          label="制作公司"
-          placeholder="搜索选择公司，或输入 ID 回车添加"
-          variant="outlined"
-          density="compact"
-          multiple
-          chips
-          closable-chips
-          clearable
-          :loading="companySearchLoading"
-          @update:search="searchCompanies"
-          @update:menu="(open: boolean) => { if (open && companySearchOptions.length === 0) searchCompanies('') }"
-          class="mb-3"
-        />
-
-        <!-- 关键词 — 多选 + 远程搜索 + 自定义输入 -->
-        <v-combobox
-          v-model="selectedKeywordIds"
-          :items="keywordSearchOptions"
-          :return-object="false"
-          no-filter
-          label="关键词"
-          placeholder="搜索选择关键词，或输入 ID 回车添加"
-          variant="outlined"
-          density="compact"
-          multiple
-          chips
-          closable-chips
-          clearable
-          :loading="keywordSearchLoading"
-          @update:search="searchKeywords"
-          @update:menu="(open: boolean) => { if (open && keywordSearchOptions.length === 0) searchKeywords('') }"
-          class="mb-3"
-        />
-
-        <v-row density="compact">
-          <!-- 原始国家 — 多选 + 自定义输入 -->
-          <v-col cols="12" sm="6">
-            <v-combobox
-              v-model="selectedCountryCodes"
-              :items="countryOptions"
-              :return-object="false"
-              label="原始国家"
-              placeholder="下拉选择或输入国家代码"
-              variant="outlined"
-              density="compact"
-              multiple
-              chips
-              closable-chips
-              clearable
-              class="mb-3"
-            />
-          </v-col>
-          <!-- 原始语言 — 多选 + 自定义输入 -->
-          <v-col cols="12" sm="6">
-            <v-combobox
-              v-model="selectedLanguageCodes"
-              :items="languageOptions"
-              :return-object="false"
-              label="原始语言"
-              placeholder="下拉选择或输入语言代码"
-              variant="outlined"
-              density="compact"
-              multiple
-              chips
-              closable-chips
-              clearable
-              class="mb-3"
-            />
-          </v-col>
-        </v-row>
-
-        <v-row density="compact">
-          <v-col cols="12" sm="6">
-            <v-text-field v-model="criteriaTitle" label="名称匹配" variant="outlined" density="compact" class="mb-3" placeholder="匹配标题关键词" />
-          </v-col>
-          <v-col cols="12" sm="6">
-            <v-text-field v-model="criteriaYear" label="年份/范围" variant="outlined" density="compact" class="mb-3" placeholder="2024 或 2020-2025" />
-          </v-col>
-        </v-row>
+        <!-- 档案条件统一由共用组件 ArchiveCriteriaFields 维护（标题由组件统一渲染） -->
+        <ArchiveCriteriaFields v-model="ruleForm.criteria" />
       </v-card-text>
       <v-divider />
       <v-card-actions class="pa-4">
