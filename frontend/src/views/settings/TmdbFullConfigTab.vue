@@ -6,7 +6,7 @@
  *  - 抓取：请求语言 / 附加字段 / 超时
  *  - 标题：地区顺序、默认/原始兜底、CN原产原语用原始名、入库即锁定
  *  - 简介：地区顺序、默认兜底
- *  - 自愈：日语锁定名自愈开关 + 地区顺序
+ *  - 自愈：锁定名语言自愈（目标语言 / 触发条件 / 地区顺序 / 追剧自动自愈）
  *
  * 说明：多地区标题/简介来自 append 的 `translations`（一次性返回全语言），
  * 与 language 参数无关；因此 `translations` 为必留项（保存时强制补上）。
@@ -31,13 +31,33 @@ const DEFAULT = {
   fetch: { language: 'zh-CN', append_to_response: ['alternative_titles', 'keywords', 'translations', 'credits'], timeout_seconds: 20 },
   title: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default', 'original'], prefer_original_when_cn_zh: true, lock_on_ingest: true },
   overview: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default'] },
-  self_heal: { enabled: true, region_order: ['CN', 'SG', 'HK', 'TW'], auto_on_ingest: false, auto_on_ingest_cooldown_hours: 24 },
+  self_heal: { enabled: true, target_lang: 'zh', trigger: 'ja', region_order: ['CN', 'SG', 'HK', 'TW'], auto_on_ingest: false, auto_on_ingest_cooldown_hours: 24 },
   simplified: { enabled: false, mode: 't2s' },
   online: { language: 'zh-CN', search_language: 'zh-CN', timeout_seconds: 10, append_to_response: ['credits', 'external_ids', 'images'], include_image_language: 'en,null', cache: { enabled: true, search_ttl_hours: 6, detail_ttl_hours: 168, season_ttl_hours: 6, alt_titles_ttl_hours: 6 } },
 }
 
 const languagePresets = ['zh-CN', 'zh-TW', 'zh-HK', 'en-US', 'ja-JP', 'ko-KR']
 const appendPresets = ['alternative_titles', 'keywords', 'translations', 'credits', 'videos', 'external_ids', 'images', 'release_dates', 'recommendations']
+
+// 锁定名语言自愈：目标语言 + 触发条件 + 各语言默认候选地区顺序
+const targetLangOptions = [
+  { title: '中文 (zh)', value: 'zh' },
+  { title: '英语 (en)', value: 'en' },
+  { title: '日语 (ja)', value: 'ja' },
+]
+const triggerOptions = [
+  { title: '仅日语（锁定名是日语才自愈）', value: 'ja' },
+  { title: '任何非目标语言（到目标语言为止）', value: 'non_target' },
+]
+const REGION_ORDER_BY_LANG: Record<string, string[]> = {
+  zh: ['CN', 'SG', 'HK', 'TW'],
+  en: ['US', 'GB', 'AU', 'CA', 'NZ'],
+  ja: ['JP'],
+}
+function onTargetLangChange() {
+  const def = REGION_ORDER_BY_LANG[String(cfg.self_heal.target_lang || 'zh')]
+  if (def) cfg.self_heal.region_order = [...def]
+}
 
 // 国家/地区中文名（来自 user_country_mapping 映射缓存，与「档案条件」同源）
 const countryOptions = ref<{ title: string; value: string }[]>([])
@@ -77,6 +97,8 @@ function ensureShape() {
   if (!Array.isArray(cfg.overview.region_order)) cfg.overview.region_order = [...DEFAULT.overview.region_order]
   if (!Array.isArray(cfg.overview.fallback)) cfg.overview.fallback = [...DEFAULT.overview.fallback]
   if (cfg.self_heal.enabled == null) cfg.self_heal.enabled = true
+  if (!cfg.self_heal.target_lang) cfg.self_heal.target_lang = 'zh'
+  if (!cfg.self_heal.trigger) cfg.self_heal.trigger = 'ja'
   if (!Array.isArray(cfg.self_heal.region_order)) cfg.self_heal.region_order = [...DEFAULT.self_heal.region_order]
   if (cfg.self_heal.auto_on_ingest == null) cfg.self_heal.auto_on_ingest = false
   if (cfg.self_heal.auto_on_ingest_cooldown_hours == null) cfg.self_heal.auto_on_ingest_cooldown_hours = 24
@@ -192,6 +214,8 @@ async function save() {
         },
         self_heal: {
           enabled: !!cfg.self_heal.enabled,
+          target_lang: String(cfg.self_heal.target_lang || 'zh').trim() || 'zh',
+          trigger: String(cfg.self_heal.trigger || 'ja').trim() || 'ja',
           region_order: (cfg.self_heal.region_order || []).filter(Boolean),
           auto_on_ingest: !!cfg.self_heal.auto_on_ingest,
           auto_on_ingest_cooldown_hours: Number(cfg.self_heal.auto_on_ingest_cooldown_hours) || 24,
@@ -365,12 +389,20 @@ onMounted(() => {
 
     <!-- 自愈 -->
     <v-card class="glass-card mb-4">
-      <SectionHeader card-title icon="mdi-auto-fix" title="日语锁定名自愈" />
+      <SectionHeader card-title icon="mdi-auto-fix" title="锁定名语言自愈" />
       <v-card-text class="pa-4">
-        <v-switch v-model="cfg.self_heal.enabled" label="启用：锁定名含日文假名时，按下面顺序重选非假名标题（取不到则保留原名）" color="primary" density="compact" hide-details class="mb-2" />
-        <v-switch v-model="cfg.self_heal.auto_on_ingest" label="追剧入库时自动自愈：识别到已有档案且锁定名含假名时，自动重新抓取 TMDB 尝试修复（会修改名称）" color="primary" density="compact" hide-details class="mb-2" />
+        <v-switch v-model="cfg.self_heal.enabled" label="启用：锁定名不是目标语言时，按目标语言重选标题（取不到则保留原名）" color="primary" density="compact" hide-details class="mb-2" />
+        <v-row density="compact" class="mb-2">
+          <v-col cols="12" sm="6" md="4">
+            <v-select v-model="cfg.self_heal.target_lang" :items="targetLangOptions" label="目标语言" density="compact" variant="outlined" hide-details @update:model-value="onTargetLangChange" />
+          </v-col>
+          <v-col cols="12" sm="6" md="4">
+            <v-select v-model="cfg.self_heal.trigger" :items="triggerOptions" label="触发条件" density="compact" variant="outlined" hide-details />
+          </v-col>
+        </v-row>
+        <v-switch v-model="cfg.self_heal.auto_on_ingest" label="追剧入库时自动自愈：识别到已有档案且锁定名不是目标语言时，自动重新抓取 TMDB 尝试修复（会修改名称）" color="primary" density="compact" hide-details class="mb-2" />
         <v-text-field v-if="cfg.self_heal.auto_on_ingest" v-model="cfg.self_heal.auto_on_ingest_cooldown_hours" type="number" label="自动自愈冷却时间（小时）" density="compact" variant="outlined" hide-details hint="同一条记录两次自动自愈尝试的最小间隔，防止同一批文件重复请求 TMDB" persistent-hint class="mb-2" style="max-width: 260px" />
-        <div class="text-caption text-medium-emphasis mb-2">自愈地区顺序（越靠前优先级越高；直接拖动卡片调整顺序）</div>
+        <div class="text-caption text-medium-emphasis mb-2">目标语言候选地区顺序（越靠前优先级越高；直接拖动卡片调整顺序，切换目标语言会重置为对应默认值）</div>
         <div class="region-card-grid">
           <div
             v-for="(reg, i) in (cfg.self_heal.region_order as string[])"

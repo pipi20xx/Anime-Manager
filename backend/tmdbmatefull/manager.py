@@ -6,7 +6,7 @@ from typing import Optional, List, Dict, Any
 from logger import log_audit
 from .models import TmdbDeepMeta
 from .database import TmdbFullDB
-from .ingestor import TmdbFullIngestor, has_japanese_kana
+from .ingestor import TmdbFullIngestor, detect_title_lang, _lang_code
 from .browser import TmdbFullBrowser
 from .classifier import TmdbFullClassifier
 from .matcher import TmdbFullMatcher
@@ -147,11 +147,11 @@ class TmdbMateFullManager:
 
     @staticmethod
     def should_auto_heal_on_ingest(archive: Optional[Dict[str, Any]]) -> bool:
-        """追剧识别时是否需要对该「日语锁定名」做一次自动自愈（事件驱动，非定时）。
+        """追剧识别时是否需要对该锁定名做一次自动自愈（事件驱动，非定时）。
 
         条件：
         - self_heal.enabled 与 auto_on_ingest 开关均开启
-        - 档案是锁定名（is_custom）且锁定名含日文假名（日语为主）
+        - 档案是锁定名（is_custom），且按 target_lang + trigger 判定需要自愈
         - 距上次 updated_at 已超过 auto_on_ingest_cooldown_hours（防同一批文件重复打 TMDB）
         """
         if not isinstance(archive, dict):
@@ -164,7 +164,13 @@ class TmdbMateFullManager:
             return False
         if not archive.get("is_custom"):
             return False
-        if not has_japanese_kana(archive.get("custom_title")):
+        target = _lang_code(heal_cfg.get("target_lang")) or "zh"
+        trigger = _lang_code(heal_cfg.get("trigger")) or "ja"
+        cur_lang = detect_title_lang(archive.get("custom_title"))
+        need_heal = cur_lang != target and (
+            trigger == "non_target" or (trigger == "ja" and cur_lang == "ja")
+        )
+        if not need_heal:
             return False
         try:
             cooldown_hours = float(heal_cfg.get("auto_on_ingest_cooldown_hours", 24) or 24)

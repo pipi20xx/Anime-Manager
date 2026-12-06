@@ -27,14 +27,14 @@ class EnrichmentStage:
                 archive = await ctx.full_db.get_deep_meta(m_id, m_type)
             elif TmdbMateFullManager.should_auto_heal_on_ingest(archive):
                 old_title = archive.get("custom_title")
-                ctx.log(f"┣ 🩹 [名称自愈] 锁定名含日文假名（{old_title}），检查 TMDB 是否已补全中文标题...")
+                ctx.log(f"┣ 🩹 [名称自愈] 锁定名不是目标语言（{old_title}），检查 TMDB 是否已有目标语言标题...")
                 await ctx.full_db.fetch_and_ingest(m_id, m_type, ctx.logs, force=True)
                 archive = await ctx.full_db.get_deep_meta(m_id, m_type)
                 new_title = (archive or {}).get("custom_title")
                 if archive and new_title != old_title:
                     ctx.log(f"┣ ✅ [名称自愈] 锁定名已更新: {old_title} → {new_title}")
                 else:
-                    ctx.log(f"┣ ⏸️ [名称自愈] TMDB 暂无可用中文标题，保留原锁定名")
+                    ctx.log(f"┣ ⏸️ [名称自愈] TMDB 暂无可用目标语言标题，保留原锁定名")
 
             if archive:
                 # 日志记录

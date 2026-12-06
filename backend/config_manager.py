@@ -55,8 +55,13 @@ class ConfigManager:
             },
             "self_heal": {
                 "enabled": True,
+                # 目标语言：自愈/防误锁要锁成哪种语言（zh / en / ja）
+                "target_lang": "zh",
+                # 触发条件：ja=仅当锁定名为日语时才自愈；non_target=锁定名不是目标语言就自愈
+                "trigger": "ja",
+                # 目标语言的候选地区优先级（目标为 zh 时默认 CN→SG→HK→TW；en/ja 有内置默认，前端切换时回填）
                 "region_order": ["CN", "SG", "HK", "TW"],
-                # 追剧识别时自动自愈：识别到已有档案且锁定名含假名时，自动重新抓取 TMDB 尝试修复（默认关闭）
+                # 追剧识别时自动自愈：识别到已有档案且按目标语言判定需要自愈时，自动重新抓取 TMDB 尝试修复（默认关闭）
                 "auto_on_ingest": False,
                 # 同一条记录两次自动自愈尝试的最小间隔（小时），防止同一批文件重复请求 TMDB
                 "auto_on_ingest_cooldown_hours": 24,

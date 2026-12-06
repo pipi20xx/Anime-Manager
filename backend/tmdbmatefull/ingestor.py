@@ -21,6 +21,49 @@ def has_japanese_kana(text: Any) -> bool:
     return bool(text) and bool(_KANA_RE.search(str(text)))
 
 
+# ===== 标题语言粗判 =====
+# 口径与「标题语言」筛选一致：ja=含假名；zh=含汉字且不含假名；en=全 ASCII 且含英文字母。
+_HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_ASCII_RE = re.compile(r"^[\x00-\x7f]*$")
+_ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
+
+# 各目标语言对应的候选地区默认优先级
+LANG_REGION_ORDER: Dict[str, list] = {
+    "zh": ["CN", "SG", "HK", "TW"],
+    "en": ["US", "GB", "AU", "CA", "NZ"],
+    "ja": ["JP"],
+}
+
+
+def detect_title_lang(text: Any) -> str:
+    """返回 ja / zh / en / other。纯汉字无假名的日语标题会被判为 zh（固有限制）。"""
+    if not text:
+        return "other"
+    s = str(text).strip()
+    if not s:
+        return "other"
+    if has_japanese_kana(s):
+        return "ja"
+    if _HAN_RE.search(s):
+        return "zh"
+    if _ASCII_RE.match(s) and _ASCII_LETTER_RE.search(s):
+        return "en"
+    return "other"
+
+
+def _lang_code(lang: Any) -> str:
+    return (str(lang or "")).strip().lower()
+
+
+def _lang_matches(code: Any, target: str) -> bool:
+    """zh-CN / zh-TW 归入 zh，en-US 归入 en。"""
+    c = _lang_code(code)
+    t = _lang_code(target)
+    if not c or not t:
+        return False
+    return c == t or c.split("-")[0] == t
+
+
 # ===== 繁 → 简 转换 =====
 # 优先使用 OpenCC（若环境已安装 opencc / opencc-python-reimplemented）；
 # 否则回退到项目已内置的 zhconv（同样是繁→简，纯 Python，无需额外依赖）。
@@ -101,48 +144,68 @@ class TmdbFullIngestor:
                 return None
 
     @staticmethod
-    def pick_preferred_title(tmdb_data: Dict[str, Any], media_type: str, avoid_kana: bool = True) -> Optional[str]:
-        """按配置的地区顺序（self_heal.region_order，默认 CN→SG→HK→TW）取第一个可用标题。
+    def pick_preferred_title_by_lang(
+        tmdb_data: Dict[str, Any],
+        media_type: str,
+        target_lang: str = "zh",
+        region_order: Optional[list] = None,
+    ) -> Optional[str]:
+        """按「目标语言 + 地区优先级」挑一个标题（用于自愈 / 新记录防误锁）。
 
-        用于修复/预防被锁成日语的名字：
-        - 取到的标题**整段采用**（中英混合也完整保留，不裁剪；槽位里是纯英文也认可）。
-        - `prefer_original_when_cn_zh` 为真时，原产地 CN 且原语言中文优先用原始名。
-        - 都不存在 → 返回 None（调用方保留原锁定名）。avoid_kana=True 时跳过含假名候选。
+        - 原始名：original_language 命中目标语言时优先。
+        - translations：iso_639_1 前缀命中目标语言，按 region_order 排序。
+        - alternative_titles：按目标语言对应的地区集合兜底（只带地区，无语言字段）。
+        - 每个候选都用 detect_title_lang 校验，必须真的命中目标语言才采用。
+        - 找不到 → 返回 None（调用方保留原锁定名）。
         """
-        cfg = ConfigManager.get_tmdb_full_config() or {}
-        title_cfg = cfg.get("title", {}) or {}
-        heal_cfg = cfg.get("self_heal", {}) or {}
-        order = heal_cfg.get("region_order") or title_cfg.get("region_order") or ["CN", "SG", "HK", "TW"]
-        prefer_orig = title_cfg.get("prefer_original_when_cn_zh", True)
-
-        translations = tmdb_data.get("translations", {}).get("translations", []) or []
-        title_dict: Dict[str, str] = {}
-        for tr in translations:
-            iso = tr.get("iso_3166_1")
-            d = tr.get("data", {}) or {}
-            t = d.get("title") or d.get("name")
-            if t and iso and iso not in title_dict:
-                title_dict[iso] = t
-
-        orig_title = tmdb_data.get("original_title") if media_type == "movie" else tmdb_data.get("original_name")
-        countries = tmdb_data.get("origin_country") or [c.get("iso_3166_1") for c in tmdb_data.get("production_countries", []) or []]
-        orig_lang = tmdb_data.get("original_language", "unknown")
+        target = _lang_code(target_lang) or "zh"
+        order = [str(r).strip().upper() for r in (region_order or []) if str(r).strip()]
+        if not order:
+            order = list(LANG_REGION_ORDER.get(target, []))
 
         candidates = []
-        if prefer_orig and "CN" in (countries or []) and orig_lang == "zh" and orig_title:
-            candidates.append(orig_title)
-        for reg in order:
-            candidates.append(title_dict.get(str(reg).strip().upper()))
+
+        orig_title = tmdb_data.get("original_title") if media_type == "movie" else tmdb_data.get("original_name")
+        if orig_title and _lang_matches(tmdb_data.get("original_language"), target):
+            candidates.append(str(orig_title).strip())
+
+        # translations：语言命中 + 地区优先级排序
+        translations = tmdb_data.get("translations", {}).get("translations", []) or []
+        lang_hits = []
+        for tr in translations:
+            if not _lang_matches(tr.get("iso_639_1"), target):
+                continue
+            d = tr.get("data", {}) or {}
+            t = d.get("title") or d.get("name")
+            if not t:
+                continue
+            region = str(tr.get("iso_3166_1") or "").strip().upper()
+            pos = order.index(region) if region in order else len(order)
+            lang_hits.append((pos, str(t).strip(), region))
+        lang_hits.sort(key=lambda x: (x[0], x[1]))
+        candidates.extend(t for _, t, _ in lang_hits)
+
+        # 兜底：alternative_titles 无语言字段，按目标语言的地区集合过滤
+        alt_regions = set(order)
+        if target == "zh":
+            alt_regions |= {"MY"}
+        alt_list = tmdb_data.get("alternative_titles", {}).get("titles") \
+            or tmdb_data.get("alternative_titles", {}).get("results") or []
+        for a in alt_list:
+            t = a.get("title") or a.get("name")
+            if not t:
+                continue
+            region = str(a.get("iso_3166_1") or "").strip().upper()
+            if region and region not in alt_regions:
+                continue
+            candidates.append(str(t).strip())
 
         for c in candidates:
-            if not c:
-                continue
             s = str(c).strip()
             if not s:
                 continue
-            if avoid_kana and has_japanese_kana(s):
-                continue
-            return s
+            if detect_title_lang(s) == target:
+                return s
         return None
 
     @staticmethod
@@ -172,6 +235,9 @@ class TmdbFullIngestor:
         title_cfg = _cfg.get("title", {}) or {}
         overview_cfg = _cfg.get("overview", {}) or {}
         heal_cfg = _cfg.get("self_heal", {}) or {}
+        heal_target = _lang_code(heal_cfg.get("target_lang")) or "zh"
+        heal_trigger = _lang_code(heal_cfg.get("trigger")) or "ja"   # ja=仅日语 | non_target=任何非目标语言
+        heal_region_order = heal_cfg.get("region_order") or None
         simp_cfg = _cfg.get("simplified", {}) or {}
         simp_on = bool(simp_cfg.get("enabled"))
         simp_mode = simp_cfg.get("mode") or "t2s"
@@ -257,11 +323,18 @@ class TmdbFullIngestor:
                 if existing and existing.custom_title and lock_on_ingest:
                     locked = existing.custom_title
                     final_locked = locked
-                    # 日语锁定名自愈：按 self_heal.region_order 重选非假名标题，选不到则保留
-                    if self_heal_enabled and has_japanese_kana(locked):
-                        healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
-                        if healed and not has_japanese_kana(healed):
-                            final_locked = healed
+                    # 锁定名语言自愈：按 target_lang + trigger 决定是否重选目标语言标题
+                    if self_heal_enabled:
+                        cur_lang = detect_title_lang(locked)
+                        need_heal = cur_lang != heal_target and (
+                            heal_trigger == "non_target" or (heal_trigger == "ja" and cur_lang == "ja")
+                        )
+                        if need_heal:
+                            healed = TmdbFullIngestor.pick_preferred_title_by_lang(
+                                tmdb_data, media_type, target_lang=heal_target, region_order=heal_region_order
+                            )
+                            if healed and healed != locked:
+                                final_locked = healed
                     # 日语为主（含假名）时不做繁简转换，避免日文汉字被误改
                     stored = final_locked if has_japanese_kana(final_locked) else conv_locked(final_locked)
                     heal_changed = final_locked != locked
@@ -272,13 +345,21 @@ class TmdbFullIngestor:
                     deep_meta.custom_title = stored
                     deep_meta.is_custom = True
                 else:
-                    # 新记录 / 未开启锁定 / 无固定名：按当前配置顺序重算。
-                    # 仅当自愈开关启用时，才做「日语 → 非假名标题」的防误锁替换。
+                    # 新记录 / 未开启锁定 / 无固定名：按目标语言重算初始锁定名。
                     initial_locked = main_title
                     if self_heal_enabled:
-                        healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
-                        if healed and (has_japanese_kana(initial_locked) or not initial_locked):
-                            initial_locked = healed
+                        cur_lang = detect_title_lang(initial_locked)
+                        need_prefer = (not initial_locked) or (
+                            cur_lang != heal_target and (
+                                heal_trigger == "non_target" or (heal_trigger == "ja" and cur_lang == "ja")
+                            )
+                        )
+                        if need_prefer:
+                            preferred = TmdbFullIngestor.pick_preferred_title_by_lang(
+                                tmdb_data, media_type, target_lang=heal_target, region_order=heal_region_order
+                            )
+                            if preferred and preferred != initial_locked:
+                                initial_locked = preferred
                     # 日语为主（含假名）时不做繁简转换，避免日文汉字被误改
                     stored = initial_locked if has_japanese_kana(initial_locked) else conv_locked(initial_locked)
                     if stored != initial_locked:
