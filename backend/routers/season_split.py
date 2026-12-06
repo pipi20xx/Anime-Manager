@@ -235,7 +235,7 @@ async def update_settings(req: SettingsRequest):
 
 
 @router.get("/blacklist/meta", summary="黑名单条目元数据（永久缓存 / 数据中心）")
-async def blacklist_meta(page: int = 1, page_size: int = 20, q: str = ""):
+async def blacklist_meta(page: Optional[int] = None, page_size: int = 20, q: str = ""):
     return await service.blacklist_meta(page=page, page_size=page_size, q=q)
 
 
