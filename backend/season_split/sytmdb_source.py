@@ -34,8 +34,6 @@ import asyncio
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from clients.sytmdb import fetch_episode_group, fetch_tmdb_tv_items
-
 from . import compiler
 
 # 两阶段搬运用的临时季号起点（真实季号不会有这么大）
@@ -419,6 +417,8 @@ def build_rule(item: dict, raw: dict, status: str = "active") -> dict:
 async def collect_candidates(addr: str, token: str,
                              concurrency: int = 8) -> Tuple[List[dict], int, List[dict]]:
     """列出所有带剧集组的番 + 统计（不落库，供导入对话框勾选）。"""
+    # 延迟导入：保持本模块可被离线自测（sytmdb_selftest）以最小依赖加载
+    from clients.sytmdb import fetch_episode_group, fetch_tmdb_tv_items
     items, total = await fetch_tmdb_tv_items(addr, token)
     sem = asyncio.Semaphore(max(1, concurrency))
     errors: List[dict] = []
