@@ -36,6 +36,28 @@ class ConfigManager:
             "rss": False,
             "docker_hub": False
         },
+        # ==== TMDB 完整数据（抓取 + 入库处理）可配置项 ====
+        "tmdb_full": {
+            "fetch": {
+                "language": "zh-CN",
+                "append_to_response": ["alternative_titles", "keywords", "translations", "credits"],
+                "timeout_seconds": 20,
+            },
+            "title": {
+                "region_order": ["CN", "SG", "HK", "TW"],
+                "fallback": ["default", "original"],
+                "prefer_original_when_cn_zh": True,
+                "lock_on_ingest": True,
+            },
+            "overview": {
+                "region_order": ["CN", "SG", "HK", "TW"],
+                "fallback": ["default"],
+            },
+            "self_heal": {
+                "enabled": True,
+                "region_order": ["CN", "SG", "HK", "TW"],
+            },
+        },
         "jackett_url": "",
         "jackett_api_key": "",
         "jackett_password": "",
@@ -419,6 +441,13 @@ class ConfigManager:
         config = ConfigManager.get_config()
         domain = config.get("tmdb_image_domain", "image.tmdb.org")
         return domain if domain else "image.tmdb.org"
+
+    @staticmethod
+    def get_tmdb_full_config() -> Dict:
+        """返回 TMDB 完整数据的生效配置（默认值与用户配置深合并，保证新增键始终有默认值）。"""
+        defaults = ConfigManager.DEFAULT_CONFIG.get("tmdb_full", {}) or {}
+        user = (ConfigManager.get_config() or {}).get("tmdb_full", {}) or {}
+        return ConfigManager._deep_merge(defaults, user)
 
     @staticmethod
     async def fetch_urls(urls: List[str]) -> List[str]:

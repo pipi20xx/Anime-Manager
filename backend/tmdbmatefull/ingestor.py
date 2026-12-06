@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from .models import TmdbDeepMeta, MediaTitleIndex, RefGenre, RefCompany, RefKeyword
 from .database import TmdbFullDB
+from config_manager import ConfigManager
 
 logger = logging.getLogger(__name__)
 
@@ -34,13 +35,27 @@ class TmdbFullIngestor:
 
     @staticmethod
     async def fetch_raw(tmdb_id: str, media_type: str, api_key: str, proxy: Optional[str] = None) -> Optional[Dict]:
-        """[第一步] 远程抓取满血版原始 JSON"""
-        async with httpx.AsyncClient(timeout=20, proxy=proxy) as client:
+        """[第一步] 远程抓取满血版原始 JSON（语言/附加字段/超时来自 tmdb_full 配置）"""
+        fetch_cfg = (ConfigManager.get_tmdb_full_config() or {}).get("fetch", {}) or {}
+        language = (fetch_cfg.get("language") or "zh-CN").strip() or "zh-CN"
+        append = fetch_cfg.get("append_to_response") or ["alternative_titles", "keywords", "translations", "credits"]
+        if isinstance(append, (list, tuple)):
+            append = ",".join(str(a).strip() for a in append if str(a).strip())
+        append = str(append)
+        # translations 是「地区顺序取标题/简介」的前提，强制保留
+        if "translations" not in [p.strip() for p in append.split(",")]:
+            append = (append + ",translations").strip(",")
+        try:
+            timeout = float(fetch_cfg.get("timeout_seconds") or 20)
+        except (TypeError, ValueError):
+            timeout = 20.0
+
+        async with httpx.AsyncClient(timeout=timeout, proxy=proxy) as client:
             url = f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}"
             params = {
                 "api_key": api_key,
-                "language": "zh-CN",
-                "append_to_response": "alternative_titles,keywords,translations,credits"
+                "language": language,
+                "append_to_response": append,
             }
             try:
                 resp = await client.get(url, params=params)
@@ -51,14 +66,19 @@ class TmdbFullIngestor:
 
     @staticmethod
     def pick_preferred_title(tmdb_data: Dict[str, Any], media_type: str, avoid_kana: bool = True) -> Optional[str]:
-        """按「华语优先」顺序取第一个可用标题（用于修复/预防被锁成日语的名字）。
+        """按配置的地区顺序（self_heal.region_order，默认 CN→SG→HK→TW）取第一个可用标题。
 
-        顺序就是：CN → SG → HK → TW（原产地含 CN 且原语言为中文时优先用原始名）。
-        - 取到的标题**整段采用**（哪怕里面是中英混合，也完整保留，不裁剪）。
-        - 槽位里即使是纯英文也采用（因为它来自华语地区槽位）。
-        - 都不存在 → 返回 None（调用方保留原锁定名）。
-        - avoid_kana=True 时，跳过含日文假名的候选。
+        用于修复/预防被锁成日语的名字：
+        - 取到的标题**整段采用**（中英混合也完整保留，不裁剪；槽位里是纯英文也认可）。
+        - `prefer_original_when_cn_zh` 为真时，原产地 CN 且原语言中文优先用原始名。
+        - 都不存在 → 返回 None（调用方保留原锁定名）。avoid_kana=True 时跳过含假名候选。
         """
+        cfg = ConfigManager.get_tmdb_full_config() or {}
+        title_cfg = cfg.get("title", {}) or {}
+        heal_cfg = cfg.get("self_heal", {}) or {}
+        order = heal_cfg.get("region_order") or title_cfg.get("region_order") or ["CN", "SG", "HK", "TW"]
+        prefer_orig = title_cfg.get("prefer_original_when_cn_zh", True)
+
         translations = tmdb_data.get("translations", {}).get("translations", []) or []
         title_dict: Dict[str, str] = {}
         for tr in translations:
@@ -73,9 +93,10 @@ class TmdbFullIngestor:
         orig_lang = tmdb_data.get("original_language", "unknown")
 
         candidates = []
-        if "CN" in (countries or []) and orig_lang == "zh" and orig_title:
+        if prefer_orig and "CN" in (countries or []) and orig_lang == "zh" and orig_title:
             candidates.append(orig_title)
-        candidates += [title_dict.get("CN"), title_dict.get("SG"), title_dict.get("HK"), title_dict.get("TW")]
+        for reg in order:
+            candidates.append(title_dict.get(str(reg).strip().upper()))
 
         for c in candidates:
             if not c:
@@ -110,18 +131,35 @@ class TmdbFullIngestor:
         countries = tmdb_data.get('origin_country') or [c.get('iso_3166_1') for c in tmdb_data.get('production_countries', [])]
         orig_lang = tmdb_data.get('original_language', 'unknown')
         
-        # [特殊判断] 如果原产地是中国大陆且原始语言是中文，优先使用原始名称（通常是简体中文）
-        if "CN" in countries and orig_lang == "zh" and orig_title:
-            main_title = orig_title
-        else:
-            # 优先级：简中 > 新加坡 > 香港 > 台湾 > 默认 > 原始
-            main_title = title_dict.get('CN') or title_dict.get('SG') or \
-                         title_dict.get('HK') or title_dict.get('TW') or \
-                         tmdb_data.get('title') or tmdb_data.get('name')
-        
-        main_overview = overview_dict.get('CN') or overview_dict.get('SG') or \
-                        overview_dict.get('HK') or overview_dict.get('TW') or \
-                        tmdb_data.get('overview')
+        # 读取 TMDB 完整数据配置（抓取后处理：标题/简介/锁定/自愈）
+        _cfg = ConfigManager.get_tmdb_full_config() or {}
+        title_cfg = _cfg.get("title", {}) or {}
+        overview_cfg = _cfg.get("overview", {}) or {}
+        heal_cfg = _cfg.get("self_heal", {}) or {}
+
+        # 标题：按配置的地区顺序 + 兜底（default=TMDB title/name，original=原始名）
+        title_candidates = []
+        if title_cfg.get("prefer_original_when_cn_zh", True) and "CN" in (countries or []) and orig_lang == "zh" and orig_title:
+            title_candidates.append(orig_title)
+        for reg in (title_cfg.get("region_order") or []):
+            title_candidates.append(title_dict.get(str(reg).strip().upper()))
+        for fb in (title_cfg.get("fallback") or []):
+            if fb == "default":
+                title_candidates.append(tmdb_data.get("title") or tmdb_data.get("name"))
+            elif fb == "original":
+                title_candidates.append(orig_title)
+        main_title = next((str(t).strip() for t in title_candidates if t and str(t).strip()), "") \
+            or (tmdb_data.get("title") or tmdb_data.get("name") or "")
+
+        # 简介：按配置的地区顺序 + 兜底 default
+        main_overview = ""
+        for reg in (overview_cfg.get("region_order") or []):
+            key = str(reg).strip().upper()
+            if overview_dict.get(key):
+                main_overview = overview_dict[key]
+                break
+        if not main_overview:
+            main_overview = tmdb_data.get("overview")
         
         first_date = tmdb_data.get('release_date') if media_type == 'movie' else tmdb_data.get('first_air_date')
         last_date = tmdb_data.get('last_air_date') if media_type == 'tv' else None
@@ -172,12 +210,13 @@ class TmdbFullIngestor:
                     updated_at=datetime.now()
                 )
                 
-                # [CORE LOGIC] 永久名称锁定（含「日语锁定名」自愈）
-                if existing and existing.custom_title:
+                # [CORE LOGIC] 名称锁定 / 自愈（受 tmdb_full.title.lock_on_ingest 与 self_heal.enabled 控制）
+                lock_on_ingest = title_cfg.get("lock_on_ingest", True)
+                self_heal_enabled = heal_cfg.get("enabled", True)
+                if existing and existing.custom_title and lock_on_ingest:
                     locked = existing.custom_title
-                    # 自愈：锁定名含日文假名（多见于早期数据不完整时误锁日语原名）→
-                    # 用本次最新数据重选一个非假名标题（中/英/中英混）；选不到则保留原值。
-                    if has_japanese_kana(locked):
+                    # 日语锁定名自愈：按 self_heal.region_order 重选非假名标题，选不到则保留
+                    if self_heal_enabled and has_japanese_kana(locked):
                         healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
                         if healed and not has_japanese_kana(healed):
                             deep_meta.custom_title = healed
@@ -189,10 +228,15 @@ class TmdbFullIngestor:
                         deep_meta.custom_title = locked
                     deep_meta.is_custom = True
                 else:
-                    # 全新记录（或无固定名）：优先固化一个「非假名」标题（中/英/中英混），
-                    # 避免早期数据不完整时把日语原名直接锁死；确实只有日语才退回 main_title。
-                    initial_locked = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True) or main_title
+                    # 新记录 / 未开启锁定 / 无固定名：按当前配置顺序重算。
+                    # 仅当自愈开关启用时，才做「日语 → 非假名标题」的防误锁替换。
+                    initial_locked = main_title
+                    if self_heal_enabled:
+                        healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
+                        if healed and (has_japanese_kana(initial_locked) or not initial_locked):
+                            initial_locked = healed
                     deep_meta.custom_title = initial_locked
+                    deep_meta.is_custom = bool(lock_on_ingest)
                 
                 await session.merge(deep_meta)
                 

@@ -19,6 +19,7 @@ import RulesConfigTab from './RulesConfigTab.vue'
 import AccountTab from './AccountTab.vue'
 import ServiceStatusTab from './ServiceStatusTab.vue'
 import HealthCheckTab from './HealthCheckTab.vue'
+import TmdbFullConfigTab from './TmdbFullConfigTab.vue'
 
 defineOptions({ name: 'SettingsView' })
 
@@ -29,6 +30,7 @@ const { registerHeaderTab } = useDynamicHeaderTab()
 registerHeaderTab({
   items: [
     { title: '基础配置', icon: 'mdi-cog-outline', tab: 'basic' },
+    { title: 'TMDB 完整数据', icon: 'mdi-database-cog-outline', tab: 'tmdb_full' },
     { title: '下载器管理', icon: 'mdi-download-circle-outline', tab: 'clients' },
     { title: '识别与订阅规则', icon: 'mdi-ruler-square', tab: 'rules' },
     { title: '账号与安全', icon: 'mdi-shield-account-outline', tab: 'account' },
@@ -44,6 +46,9 @@ registerHeaderTab({
     <v-window v-model="activeTab">
       <v-window-item value="basic">
         <BasicConfigTab />
+      </v-window-item>
+      <v-window-item value="tmdb_full">
+        <TmdbFullConfigTab />
       </v-window-item>
       <v-window-item value="clients">
         <ClientManageTab />
