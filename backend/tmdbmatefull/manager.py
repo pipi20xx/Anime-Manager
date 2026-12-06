@@ -177,6 +177,11 @@ class TmdbMateFullManager:
         )
 
     @staticmethod
+    async def select_refresh_targets(**filters) -> list:
+        """[调度] 按筛选条件选出待刷新目标（与浏览同口径）"""
+        return await TmdbFullBrowser.select_targets(**filters)
+
+    @staticmethod
     async def browse_deep_meta_export() -> Dict[str, Any]:
         """[调度] 导出全量字典"""
         return await TmdbFullBrowser.export_dictionary()

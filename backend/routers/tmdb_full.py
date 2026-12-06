@@ -15,24 +15,35 @@ async def task_refresh_all_metadata(
     year_to: Optional[int] = None,
     media_type: Optional[str] = None,
     tmdb_id: Optional[str] = None,
+    search: Optional[str] = None,
     genre_ids: Optional[str] = None,
+    company_ids: Optional[str] = None,
+    keyword_ids: Optional[str] = None,
+    origin_country: Optional[str] = None,
+    original_language: Optional[str] = None,
+    title: Optional[str] = None,
+    title_lang: Optional[str] = None,
     airing_filter: Optional[str] = None
 ):
     """
-    后台执行全量刷新逻辑
+    后台执行全量刷新逻辑（筛选口径与「元数据浏览」完全一致，
+    因此可以直接把当前页面的筛选条件原样带进来，刷新「当前筛选结果」）。
 
     Args:
         older_than_days: 只更新 N 天前更新的记录
-        year_from: 只更新首播年份 >= 该年份的记录
-        year_to: 只更新首播年份 <= 该年份的记录
-        media_type: 只更新指定类型 (movie/tv)
-        tmdb_id: 只更新指定的 TMDB ID（单个刷新）
-        genre_ids: 只更新包含指定流派 ID 的记录（逗号分隔，如 "16,10749"）
-        airing_filter: 连载状态筛选 (airing=仅连载中 next_episode_to_air 非空 / ended=仅已完结 next_episode_to_air 为空)
+        year_from / year_to: 首播年份区间
+        media_type: movie / tv
+        tmdb_id: 只更新指定 TMDB ID（单条刷新）
+        search: 与浏览页一致的全文搜索
+        genre_ids / company_ids / keyword_ids / origin_country / original_language / title: 档案条件
+        title_lang: 标题语言(只判断锁定名) zh / non_zh / ja
+        airing_filter: 连载状态筛选 (airing / ended)
     """
     filters = []
     if tmdb_id:
         filters.append(f"TMDB ID {tmdb_id}")
+    if search:
+        filters.append(f"搜索 {search}")
     if older_than_days:
         filters.append(f"更新时间早于 {older_than_days} 天")
     if year_from:
@@ -43,59 +54,45 @@ async def task_refresh_all_metadata(
         filters.append(f"类型 {media_type}")
     if genre_ids:
         filters.append(f"流派 {genre_ids}")
+    if company_ids:
+        filters.append(f"公司 {company_ids}")
+    if keyword_ids:
+        filters.append(f"关键词 {keyword_ids}")
+    if origin_country:
+        filters.append(f"国家 {origin_country}")
+    if original_language:
+        filters.append(f"语言 {original_language}")
+    if title:
+        filters.append(f"名称 {title}")
+    if title_lang:
+        filters.append(f"标题语言 {title_lang}")
     if airing_filter:
         filters.append("仅连载中" if airing_filter == "airing" else "仅已完结")
 
     filter_desc = " | ".join(filters) if filters else "全部"
     log_audit("离线库", "全量刷新", f"开始执行全量元数据同步任务 [{filter_desc}]...")
 
-    async with await TmdbFullDB.get_session() as session:
-        stmt = select(TmdbDeepMeta.tmdb_id, TmdbDeepMeta.media_type, TmdbDeepMeta.title)
+    items = await TmdbMateFullManager.select_refresh_targets(
+        search=search, media_type=media_type, tmdb_id=tmdb_id,
+        genre_ids=genre_ids, company_ids=company_ids, keyword_ids=keyword_ids,
+        origin_country=origin_country, original_language=original_language,
+        title=title, year_from=year_from, year_to=year_to, title_lang=title_lang,
+        older_than_days=older_than_days, airing_filter=airing_filter,
+    )
 
-        if tmdb_id:
-            stmt = stmt.where(TmdbDeepMeta.tmdb_id == str(tmdb_id))
-
-        if older_than_days:
-            cutoff_date = datetime.now() - timedelta(days=older_than_days)
-            stmt = stmt.where(TmdbDeepMeta.updated_at < cutoff_date)
-
-        if year_from:
-            stmt = stmt.where(col(TmdbDeepMeta.first_air_date) >= str(year_from))
-
-        if year_to:
-            stmt = stmt.where(col(TmdbDeepMeta.first_air_date) <= f"{year_to}-12-31")
-
-        if media_type:
-            stmt = stmt.where(TmdbDeepMeta.media_type == media_type)
-
-        if genre_ids:
-            gid_list = [g.strip() for g in genre_ids.split(",") if g.strip()]
-            stmt = stmt.where(TmdbDeepMeta.genre_ids.contains([int(g) for g in gid_list]))
-
-        if airing_filter:
-            # next_episode_to_air 为空（含字段缺失或 JSON null）视为完结，仅对 tv 有意义
-            stmt = stmt.where(TmdbDeepMeta.media_type == "tv")
-            nea_text = TmdbDeepMeta.full_data["next_episode_to_air"].astext
-            if airing_filter == "ended":
-                stmt = stmt.where(nea_text.is_(None))
-            else:
-                stmt = stmt.where(nea_text.isnot(None))
-        
-        items = (await session.execute(stmt)).all()
-        
     total = len(items)
     log_audit("离线库", "筛选完成", f"共筛选出 {total} 条待更新记录")
-    
+
     count = 0
-    for idx, (tid, mtype, title) in enumerate(items, 1):
+    for idx, (tid, mtype, title_) in enumerate(items, 1):
         try:
             await TmdbMateFullManager.fetch_and_ingest(tid, mtype, force=True)
             count += 1
             if idx % 10 == 0:
                 log_audit("离线库", "刷新进度", f"[{idx}/{total}] 已处理 {count} 条")
         except Exception as e:
-            print(f"[离线刷新] ID {tid} ({title}) 失败: {e}")
-            
+            print(f"[离线刷新] ID {tid} ({title_}) 失败: {e}")
+
     log_audit("离线库", "刷新完成", f"已成功强制更新 {count}/{total} 条元数据")
 
 @router.get("/rules/export", summary="导出二级分类规则")
@@ -163,22 +160,21 @@ async def refresh_all_metadata(
     year_to: Optional[int] = Body(None, description="只更新首播年份 <= 该年份的记录"),
     media_type: Optional[str] = Body(None, description="只更新指定类型 (movie/tv)"),
     tmdb_id: Optional[str] = Body(None, description="只更新指定的 TMDB ID（单个刷新）"),
-    genre_ids: Optional[str] = Body(None, description="只更新包含指定流派 ID 的记录（逗号分隔，如 \"16,10749\"）"),
-    airing_filter: Optional[str] = Body(None, description="连载状态筛选: airing=仅连载中 / ended=仅已完结（依据 next_episode_to_air 是否为空）")
+    search: Optional[str] = Body(None, description="与浏览页一致的全文搜索"),
+    genre_ids: Optional[str] = Body(None, description="流派 ID，逗号分隔，交集命中"),
+    company_ids: Optional[str] = Body(None, description="公司 ID，逗号分隔，交集命中"),
+    keyword_ids: Optional[str] = Body(None, description="关键词 ID，逗号分隔，交集命中"),
+    origin_country: Optional[str] = Body(None, description="国家代码/名称，逗号分隔，交集命中"),
+    original_language: Optional[str] = Body(None, description="原始语言代码，逗号分隔，任一命中"),
+    title: Optional[str] = Body(None, description="名称关键词，逗号分隔，任一子串命中"),
+    title_lang: Optional[str] = Body(None, description="标题语言(只判断锁定名): zh / non_zh / ja"),
+    airing_filter: Optional[str] = Body(None, description="连载状态筛选: airing=仅连载中 / ended=仅已完结")
 ):
     """
     触发后台异步任务，对库中条目强制与 TMDB 云端同步。
 
-    支持筛选条件：
-    - tmdb_id: 只更新指定的 TMDB ID（单个刷新）
-    - older_than_days: 只更新 N 天前更新的记录（如 90 表示更新 3 个月前的数据）
-    - year_from: 只更新首播年份 >= 该年份的记录（如 2020）
-    - year_to: 只更新首播年份 <= 该年份的记录（如 2024）
-    - media_type: 只更新指定类型 (movie/tv)
-    - genre_ids: 只更新包含指定流派 ID 的记录（逗号分隔，如 "16,10749"）
-    - airing_filter: 连载状态筛选 (airing/ended)，仅对剧集生效
-
-    不传任何参数则刷新全部。
+    筛选口径与 GET /list（元数据浏览）完全一致，因此可把当前页面的筛选条件原样传入，
+    直接刷新「当前筛选结果」。不传任何参数则刷新全部。
     """
     background_tasks.add_task(
         task_refresh_all_metadata,
@@ -187,26 +183,33 @@ async def refresh_all_metadata(
         year_to=year_to,
         media_type=media_type,
         tmdb_id=tmdb_id,
+        search=search,
         genre_ids=genre_ids,
+        company_ids=company_ids,
+        keyword_ids=keyword_ids,
+        origin_country=origin_country,
+        original_language=original_language,
+        title=title,
+        title_lang=title_lang,
         airing_filter=airing_filter
     )
 
     filters = []
-    if tmdb_id:
-        filters.append(f"TMDB ID {tmdb_id}")
-    if older_than_days:
-        filters.append(f"更新时间早于 {older_than_days} 天")
-    if year_from:
-        filters.append(f"首播年份 >= {year_from}")
-    if year_to:
-        filters.append(f"首播年份 <= {year_to}")
-    if media_type:
-        filters.append(f"类型 {media_type}")
-    if genre_ids:
-        filters.append(f"流派 {genre_ids}")
-    if airing_filter:
-        filters.append("仅连载中" if airing_filter == "airing" else "仅已完结")
-    
+    if tmdb_id: filters.append(f"TMDB ID {tmdb_id}")
+    if search: filters.append(f"搜索 {search}")
+    if older_than_days: filters.append(f"更新时间早于 {older_than_days} 天")
+    if year_from: filters.append(f"首播年份 >= {year_from}")
+    if year_to: filters.append(f"首播年份 <= {year_to}")
+    if media_type: filters.append(f"类型 {media_type}")
+    if genre_ids: filters.append(f"流派 {genre_ids}")
+    if company_ids: filters.append(f"公司 {company_ids}")
+    if keyword_ids: filters.append(f"关键词 {keyword_ids}")
+    if origin_country: filters.append(f"国家 {origin_country}")
+    if original_language: filters.append(f"语言 {original_language}")
+    if title: filters.append(f"名称 {title}")
+    if title_lang: filters.append(f"标题语言 {title_lang}")
+    if airing_filter: filters.append("仅连载中" if airing_filter == "airing" else "仅已完结")
+
     filter_desc = " | ".join(filters) if filters else "全部"
     return {"status": "success", "message": f"全量刷新任务已在后台启动 [{filter_desc}]，请关注系统日志"}
 

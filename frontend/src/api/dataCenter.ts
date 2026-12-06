@@ -62,8 +62,23 @@ export const dataCenterApi = {
     api.get<any>('/api/tmdb_full/search_ref', { params }),
 
   // ===== 全量刷新 =====
-  /** 触发全量强制刷新离线库 */
-  refreshAll: (body?: { older_than_days?: number; year_from?: number; year_to?: number; media_type?: string; tmdb_id?: string; genre_ids?: string; airing_filter?: string }) =>
+  /** 触发全量强制刷新离线库（筛选口径与 browseMeta 一致，可刷新当前筛选结果） */
+  refreshAll: (body?: {
+    older_than_days?: number
+    year_from?: number
+    year_to?: number
+    media_type?: string
+    tmdb_id?: string
+    search?: string
+    genre_ids?: string
+    company_ids?: string
+    keyword_ids?: string
+    origin_country?: string
+    original_language?: string
+    title?: string
+    title_lang?: string
+    airing_filter?: string
+  }) =>
     api.post<any>('/api/tmdb_full/refresh_all', body || {}),
 
   // ===== 元数据缓存管理 =====

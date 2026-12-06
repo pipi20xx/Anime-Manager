@@ -11,7 +11,7 @@ import { EmptyState, DialogTitle, ArchiveCriteriaFields } from '@/components/com
 
 const { success, error: showError, warning } = useNotification()
 const { confirm } = useConfirm()
-const { mappingCache, fetchMappingCache } = useMappingCache()
+const { mappingCache, fetchMappingCache, translateIds } = useMappingCache()
 
 // --- 浏览列表 ---
 const browserData = ref<any[]>([])
@@ -139,24 +139,35 @@ const STATUS_MAP: Record<string, string> = {
   'Rumored': '传闻中',
 }
 
-// --- 全量刷新弹窗 ---
+// --- 全量刷新弹窗（作用于当前筛选结果，不再另设一套筛选）---
 const showRefreshModal = ref(false)
 const refreshForm = reactive({
   older_than_days: undefined as number | undefined,
-  year_from: undefined as number | undefined,
-  year_to: undefined as number | undefined,
-  media_type: undefined as string | undefined,
-  genre_ids: [] as string[],
-  airing_filter: undefined as string | undefined,
 })
 
-// --- 全量刷新弹窗：流派选项（从映射缓存构建） ---
-const genreOptions = computed(() => {
-  const genres = mappingCache.value.genres || {}
-  return Object.entries(genres).map(([id, name]) => ({
-    title: name as string,
-    value: id,
-  }))
+// 当前筛选摘要（用于刷新确认弹窗展示）
+const currentFilterSummary = computed(() => {
+  const parts: string[] = []
+  if (browserSearch.value) parts.push(`搜索「${browserSearch.value}」`)
+  if (filters.media_type) parts.push(filters.media_type === 'movie' ? '电影' : '剧集')
+  if (filters.title_lang) parts.push(({ zh: '仅中文', non_zh: '仅非中文', ja: '仅日语' } as Record<string, string>)[filters.title_lang] || filters.title_lang)
+  const c = archiveCriteria.value || {}
+  const fieldLabels: Record<string, string> = {
+    genre_ids: '流派', company_ids: '制作公司', keyword_ids: '关键词',
+    origin_country: '原始国家', original_language: '原始语言', title: '名称匹配', year: '年份/范围',
+  }
+  const mapOf: Record<string, 'genres' | 'companies' | 'keywords' | 'countries' | 'languages'> = {
+    genre_ids: 'genres', company_ids: 'companies', keyword_ids: 'keywords',
+    origin_country: 'countries', original_language: 'languages',
+  }
+  for (const k of Object.keys(fieldLabels)) {
+    const v = c[k]
+    if (v === undefined || v === null || String(v).trim() === '') continue
+    const raw = String(v)
+    const shown = mapOf[k] ? translateIds(raw, mapOf[k]) : raw
+    parts.push(`${fieldLabels[k]}：${shown}`)
+  }
+  return parts.length ? parts.join('；') : '无（全部数据）'
 })
 
 watch(showEditModal, (val) => {
@@ -257,7 +268,7 @@ async function refreshSingle(item: any) {
   const tmdbId = item.tmdb_id || item.id
   const mediaType = item.media_type || item.type
   if (!tmdbId || !mediaType) return
-  const ok = await confirm({ title: '确认刷新', content: `确定要从 TMDB 云端刷新「${item.title}」的元数据吗？刷新后除固定标题外，所有数据将被最新值覆盖。` })
+  const ok = await confirm({ title: '确认刷新', content: `确定要从 TMDB 云端刷新「${item.title}」的元数据吗？刷新后除固定标题外，所有数据将被最新值覆盖（若锁定名为日语会自动修复）。` })
   if (!ok) return
   refreshSingleId.value = String(tmdbId)
   try {
@@ -267,18 +278,17 @@ async function refreshSingle(item: any) {
 }
 
 function handleExecuteRefresh() {
-  const body: any = {}
+  // 直接沿用「当前筛选页面」的条件，刷新这批数据；不再有独立筛选
+  const body: any = { ...buildArchiveParams() }
+  if (browserSearch.value) body.search = browserSearch.value
+  if (filters.media_type) body.media_type = filters.media_type
+  if (filters.title_lang) body.title_lang = filters.title_lang
   if (refreshForm.older_than_days) body.older_than_days = refreshForm.older_than_days
-  if (refreshForm.year_from) body.year_from = refreshForm.year_from
-  if (refreshForm.year_to) body.year_to = refreshForm.year_to
-  if (refreshForm.media_type) body.media_type = refreshForm.media_type
-  if (refreshForm.genre_ids.length) body.genre_ids = refreshForm.genre_ids.join(',')
-  if (refreshForm.airing_filter) body.airing_filter = refreshForm.airing_filter
   dataCenterApi.refreshAll(body).then((res: any) => {
-    success(res?.message || '全量刷新任务已启动')
+    success(res?.message || '刷新任务已启动')
   }).catch(() => showError('触发刷新失败'))
   showRefreshModal.value = false
-  Object.assign(refreshForm, { older_than_days: undefined, year_from: undefined, year_to: undefined, media_type: undefined, genre_ids: [], airing_filter: undefined })
+  refreshForm.older_than_days = undefined
 }
 
 // --- 无限滚动 ---
@@ -345,7 +355,7 @@ onUnmounted(() => {
       @click="showArchivePanel = !showArchivePanel"
     >档案条件{{ activeArchiveCount ? ` (${activeArchiveCount})` : '' }}</v-btn>
     <v-btn v-if="activeFilterCount" size="small" variant="text" color="error" prepend-icon="mdi-filter-off-outline" @click="clearFilters">清除筛选 ({{ activeFilterCount }})</v-btn>
-    <v-btn color="warning" variant="tonal" prepend-icon="mdi-refresh" @click="showRefreshModal = true">全量刷新</v-btn>
+    <v-btn color="warning" variant="tonal" prepend-icon="mdi-refresh" @click="showRefreshModal = true">刷新筛选结果</v-btn>
     <v-btn variant="tonal" color="primary" prepend-icon="mdi-plus" @click="openCreate">手动新增</v-btn>
   </div>
 
@@ -399,7 +409,7 @@ onUnmounted(() => {
     </v-card>
   </div>
 
-  <EmptyState v-else icon="mdi-database-off-outline" title="暂无元数据" description="使用&quot;全量刷新&quot;从 TMDB 云端同步数据" />
+  <EmptyState v-else icon="mdi-database-off-outline" title="暂无元数据" description="使用&quot;刷新筛选结果&quot;从 TMDB 云端同步数据" />
 
   <!-- 无限滚动哨兵 -->
   <div ref="sentinelRef" class="dc-sentinel">
@@ -411,27 +421,25 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <!-- 全量刷新弹窗 -->
-  <v-dialog v-model="showRefreshModal" max-width="500" scrollable>
+  <!-- 刷新当前筛选结果弹窗（筛选逻辑与页面一致，不另设筛选） -->
+  <v-dialog v-model="showRefreshModal" max-width="520" scrollable>
     <v-card class="glass-card">
-<DialogTitle icon="mdi-sync" icon-color="primary" title="全量刷新设置" @close="showRefreshModal = false" />
+<DialogTitle icon="mdi-sync" icon-color="primary" title="刷新当前筛选结果" @close="showRefreshModal = false" />
       <v-divider />
       <v-card-text class="pa-4">
-        <v-text-field v-model="refreshForm.older_than_days" label="更新时间筛选" type="number" placeholder="留空表示不限制" variant="outlined" density="compact" class="mb-3" hint="天前的数据" persistent-hint />
-        <div class="d-flex align-center ga-2 mb-3">
-          <v-text-field v-model="refreshForm.year_from" label="首播年份（起）" type="number" placeholder="如 2020" variant="outlined" density="compact" hide-details />
-          <span class="text-medium-emphasis">~</span>
-          <v-text-field v-model="refreshForm.year_to" label="首播年份（止）" type="number" placeholder="如 2024" variant="outlined" density="compact" hide-details />
+        <v-alert type="info" variant="tonal" density="compact" class="mb-3">
+          将按「当前筛选条件」强制从 TMDB 刷新数据（命中约 {{ browserTotal }} 条）。筛选逻辑与页面完全一致，无需再单独设置。
+        </v-alert>
+        <div class="text-body-2 mb-3">
+          <span class="text-medium-emphasis">当前筛选：</span>{{ currentFilterSummary }}
         </div>
-        <v-select v-model="refreshForm.genre_ids" label="流派筛选" :items="genreOptions" multiple chips closable-chips variant="outlined" density="compact" clearable hide-details class="mb-3" placeholder="不选表示不限制" />
-        <v-select v-model="refreshForm.media_type" label="媒体类型筛选" :items="[{ title: '全部', value: undefined }, { title: '电影', value: 'movie' }, { title: '剧集', value: 'tv' }]" variant="outlined" density="compact" clearable class="mb-3" />
-        <v-select v-model="refreshForm.airing_filter" label="连载状态筛选" :items="[{ title: '全部', value: undefined }, { title: '仅连载中（next_episode_to_air 非空）', value: 'airing' }, { title: '仅已完结（next_episode_to_air 为空）', value: 'ended' }]" variant="outlined" density="compact" clearable class="mb-3" hint="仅对剧集生效，依据库内 full_data 的 next_episode_to_air 判断" persistent-hint />
+        <v-text-field v-model="refreshForm.older_than_days" label="仅刷新 N 天前更新的（可选）" type="number" placeholder="留空 = 不限制更新时间" variant="outlined" density="compact" hint="在现有筛选基础上再按更新时间过滤" persistent-hint />
       </v-card-text>
       <v-divider />
       <v-card-actions class="pa-4">
         <v-spacer />
         <v-btn variant="tonal" prepend-icon="mdi-close" @click="showRefreshModal = false">取消</v-btn>
-        <v-btn variant="tonal" color="primary" prepend-icon="mdi-refresh" @click="handleExecuteRefresh">开始刷新</v-btn>
+        <v-btn color="warning" variant="tonal" prepend-icon="mdi-refresh" @click="handleExecuteRefresh">开始刷新</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

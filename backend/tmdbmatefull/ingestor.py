@@ -1,5 +1,4 @@
 import json
-import re
 import httpx
 import logging
 from typing import Dict, Any, Optional
@@ -9,15 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from .models import TmdbDeepMeta, MediaTitleIndex, RefGenre, RefCompany, RefKeyword
 from .database import TmdbFullDB
+from .text_utils import has_japanese_kana
 
 logger = logging.getLogger(__name__)
-
-# 日文假名（平假名/片假名/半角片假名）；含假名视为「日语锁定名」
-_KANA_RE = re.compile(r"[\u3040-\u30ff\uff66-\uff9d]")
-
-
-def has_japanese_kana(text: Any) -> bool:
-    return bool(text) and bool(_KANA_RE.search(str(text)))
 
 class TmdbFullIngestor:
     """

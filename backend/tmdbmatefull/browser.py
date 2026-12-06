@@ -1,11 +1,12 @@
 from typing import Dict, Any, List, Optional
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlmodel import select, col, or_
 from sqlalchemy import func, not_, and_, cast, Text
 from sqlalchemy.dialects.postgresql import array as pg_array, ARRAY as PG_ARRAY
 from .models import TmdbDeepMeta, RefGenre, RefCompany, RefKeyword
 from .database import TmdbFullDB
+from .text_utils import HAN_PATTERN, KANA_PATTERN
 
 logger = logging.getLogger("TmdbFullBrowser")
 
@@ -27,6 +28,118 @@ class TmdbFullBrowser:
             except (TypeError, ValueError):
                 pass
         return out
+
+    @staticmethod
+    async def _build_conditions(
+        session,
+        *,
+        search: str = None,
+        media_type: str = None,
+        tmdb_id: str = None,
+        genre_ids=None,
+        company_ids=None,
+        keyword_ids=None,
+        origin_country=None,
+        original_language=None,
+        title=None,
+        year_from: int = None,
+        year_to: int = None,
+        title_lang: str = None,
+        older_than_days: int = None,
+        airing_filter: str = None,
+    ) -> list:
+        """构建「浏览」与「全量刷新」共用的 WHERE 条件列表，保证两处筛选口径完全一致。"""
+        conds = []
+
+        # 搜索：全字段模糊 + 反查流派/公司/关键词名
+        if search:
+            g_res = await session.execute(select(RefGenre.id).where(or_(col(RefGenre.name_zh).contains(search), col(RefGenre.name_en).contains(search))))
+            genre_hits = g_res.scalars().all()
+            c_res = await session.execute(select(RefCompany.id).where(col(RefCompany.name).contains(search)))
+            company_hits = c_res.scalars().all()
+            k_res = await session.execute(select(RefKeyword.id).where(col(RefKeyword.name_en).contains(search)))
+            keyword_hits = k_res.scalars().all()
+
+            term = f"%{search}%"
+            search_conds = [
+                TmdbDeepMeta.title.ilike(term),
+                TmdbDeepMeta.original_title.ilike(term),
+                TmdbDeepMeta.custom_title.ilike(term),
+                TmdbDeepMeta.tmdb_id.ilike(term),
+                TmdbDeepMeta.original_language.ilike(term),
+            ]
+            for gid in genre_hits: search_conds.append(TmdbDeepMeta.genre_ids.contains([int(gid)]))
+            for cid in company_hits: search_conds.append(TmdbDeepMeta.company_ids.contains([int(cid)]))
+            for kid in keyword_hits: search_conds.append(TmdbDeepMeta.keyword_ids.contains([int(kid)]))
+            conds.append(or_(*search_conds))
+
+        if tmdb_id:
+            conds.append(TmdbDeepMeta.tmdb_id == str(tmdb_id))
+
+        if media_type in ("movie", "tv"):
+            conds.append(TmdbDeepMeta.media_type == media_type)
+
+        gid_list = TmdbFullBrowser._parse_id_list(genre_ids)
+        if gid_list:
+            conds.append(TmdbDeepMeta.genre_ids.op("&&")(pg_array(gid_list)))
+
+        kid_list = TmdbFullBrowser._parse_id_list(keyword_ids)
+        if kid_list:
+            conds.append(TmdbDeepMeta.keyword_ids.op("&&")(pg_array(kid_list)))
+
+        cid_list = TmdbFullBrowser._parse_id_list(company_ids)
+        if cid_list:
+            conds.append(TmdbDeepMeta.company_ids.op("&&")(pg_array(cid_list)))
+
+        # 国家：代码数组交集，或 full_data 里 production_countries[].name 命中（兼容中文国家名）
+        if origin_country:
+            c_vals = [x.strip() for x in str(origin_country).split(",") if x.strip()]
+            if c_vals:
+                c_arr = cast(pg_array(c_vals), PG_ARRAY(Text))
+                country_conds = [cast(TmdbDeepMeta.origin_country, PG_ARRAY(Text)).op("&&")(c_arr)]
+                for v in c_vals:
+                    country_conds.append(cast(TmdbDeepMeta.full_data["production_countries"], Text).ilike(f'%"{v}"%'))
+                conds.append(or_(*country_conds))
+
+        if original_language:
+            l_vals = [x.strip() for x in str(original_language).split(",") if x.strip()]
+            if l_vals:
+                conds.append(TmdbDeepMeta.original_language.in_(l_vals))
+
+        # 名称：候选标题 锁定名 → 官方标题 → 原始标题，任一子串命中
+        if title:
+            kws = [k.strip() for k in str(title).replace("，", ",").split(",") if k.strip()]
+            if kws:
+                title_cols = [TmdbDeepMeta.custom_title, TmdbDeepMeta.title, TmdbDeepMeta.original_title]
+                conds.append(or_(*[c.ilike(f"%{k}%") for k in kws for c in title_cols]))
+
+        if year_from is not None:
+            conds.append(col(TmdbDeepMeta.first_air_date) >= str(year_from))
+        if year_to is not None:
+            conds.append(col(TmdbDeepMeta.first_air_date) <= f"{year_to}-12-31")
+
+        # 标题语言：只判断锁定名称（custom_title）
+        if title_lang in ("zh", "non_zh", "ja"):
+            locked = func.coalesce(TmdbDeepMeta.custom_title, "")
+            han = locked.regexp_match(HAN_PATTERN)
+            kana = locked.regexp_match(KANA_PATTERN)
+            if title_lang == "ja":
+                lang_cond = kana
+            elif title_lang == "zh":
+                lang_cond = and_(han, not_(kana))
+            else:  # non_zh
+                lang_cond = not_(and_(han, not_(kana)))
+            conds.append(lang_cond)
+
+        # 以下为「全量刷新」额外维度（浏览页面不传）
+        if older_than_days:
+            conds.append(TmdbDeepMeta.updated_at < (datetime.now() - timedelta(days=int(older_than_days))))
+        if airing_filter:
+            conds.append(TmdbDeepMeta.media_type == "tv")
+            nea_text = TmdbDeepMeta.full_data["next_episode_to_air"].astext
+            conds.append(nea_text.is_(None) if airing_filter == "ended" else nea_text.isnot(None))
+
+        return conds
 
     @staticmethod
     async def browse(
@@ -52,99 +165,17 @@ class TmdbFullBrowser:
         """
         try:
             async with await TmdbFullDB.get_session() as session:
-                # 1. 字典预查 (找出匹配搜索词的 ID)
-                matching_ids = {"genres": [], "companies": [], "keywords": []}
-                if search:
-                    g_res = await session.execute(select(RefGenre.id).where(or_(col(RefGenre.name_zh).contains(search), col(RefGenre.name_en).contains(search))))
-                    matching_ids["genres"] = g_res.scalars().all()
-                    
-                    c_res = await session.execute(select(RefCompany.id).where(col(RefCompany.name).contains(search)))
-                    matching_ids["companies"] = c_res.scalars().all()
-                    
-                    k_res = await session.execute(select(RefKeyword.id).where(col(RefKeyword.name_en).contains(search)))
-                    matching_ids["keywords"] = k_res.scalars().all()
-
-                # 2. 构建主表查询
+                # 1. 构建共用筛选条件（与「全量刷新」同口径）
+                conds = await TmdbFullBrowser._build_conditions(
+                    session,
+                    search=search, media_type=media_type, genre_ids=genre_ids,
+                    company_ids=company_ids, keyword_ids=keyword_ids,
+                    origin_country=origin_country, original_language=original_language,
+                    title=title, year_from=year_from, year_to=year_to, title_lang=title_lang,
+                )
                 stmt = select(TmdbDeepMeta)
-                if search:
-                    term = f"%{search}%"
-                    conditions = [
-                        TmdbDeepMeta.title.ilike(term),
-                        TmdbDeepMeta.original_title.ilike(term),
-                        TmdbDeepMeta.custom_title.ilike(term),
-                        TmdbDeepMeta.tmdb_id.ilike(term),
-                        TmdbDeepMeta.original_language.ilike(term)
-                    ]
-                    
-                    for gid in matching_ids["genres"]: conditions.append(TmdbDeepMeta.genre_ids.contains([int(gid)]))
-                    for cid in matching_ids["companies"]: conditions.append(TmdbDeepMeta.company_ids.contains([int(cid)]))
-                    for kid in matching_ids["keywords"]: conditions.append(TmdbDeepMeta.keyword_ids.contains([int(kid)]))
-                    stmt = stmt.where(or_(*conditions))
-
-                # 2.1 结构化筛选（与搜索之间为 AND；流派/关键词内部为「任一命中」）
-                if media_type in ("movie", "tv"):
-                    stmt = stmt.where(TmdbDeepMeta.media_type == media_type)
-
-                gid_list = TmdbFullBrowser._parse_id_list(genre_ids)
-                if gid_list:
-                    # 数组有交集即命中（genre_ids && ARRAY[...]），可走 GIN 索引
-                    stmt = stmt.where(TmdbDeepMeta.genre_ids.op("&&")(pg_array(gid_list)))
-
-                kid_list = TmdbFullBrowser._parse_id_list(keyword_ids)
-                if kid_list:
-                    stmt = stmt.where(TmdbDeepMeta.keyword_ids.op("&&")(pg_array(kid_list)))
-
-                cid_list = TmdbFullBrowser._parse_id_list(company_ids)
-                if cid_list:
-                    stmt = stmt.where(TmdbDeepMeta.company_ids.op("&&")(pg_array(cid_list)))
-
-                # 国家：代码数组交集，或 full_data 里 production_countries[].name 命中（兼容中文国家名）
-                if origin_country:
-                    c_vals = [x.strip() for x in str(origin_country).split(",") if x.strip()]
-                    if c_vals:
-                        # 两侧统一转 text[]，避免列在个别库为 varchar[] / text[] 时 && 类型不匹配
-                        c_arr = cast(pg_array(c_vals), PG_ARRAY(Text))
-                        country_conds = [cast(TmdbDeepMeta.origin_country, PG_ARRAY(Text)).op("&&")(c_arr)]
-                        for v in c_vals:
-                            country_conds.append(
-                                cast(TmdbDeepMeta.full_data["production_countries"], Text).ilike(f'%"{v}"%')
-                            )
-                        stmt = stmt.where(or_(*country_conds))
-
-                # 语言：精确多值（任一命中）
-                if original_language:
-                    l_vals = [x.strip() for x in str(original_language).split(",") if x.strip()]
-                    if l_vals:
-                        stmt = stmt.where(TmdbDeepMeta.original_language.in_(l_vals))
-
-                # 名称：多关键词逗号分隔，任一子串命中（字符大小写不敏感）；
-                # 候选标题：锁定名(custom_title) → 官方标题(title) → 原始标题(original_title)
-                if title:
-                    kws = [k.strip() for k in str(title).replace("，", ",").split(",") if k.strip()]
-                    if kws:
-                        title_cols = [TmdbDeepMeta.custom_title, TmdbDeepMeta.title, TmdbDeepMeta.original_title]
-                        stmt = stmt.where(or_(*[c.ilike(f"%{k}%") for k in kws for c in title_cols]))
-
-                if year_from is not None:
-                    stmt = stmt.where(col(TmdbDeepMeta.first_air_date) >= str(year_from))
-                if year_to is not None:
-                    stmt = stmt.where(col(TmdbDeepMeta.first_air_date) <= f"{year_to}-12-31")
-
-                # 标题语言：只判断锁定名称（custom_title，入库即锁定），不看 title / original_language
-                # zh     = 锁定名含汉字且不含假名
-                # non_zh = 不满足「含汉字且不含假名」
-                # ja     = 锁定名含日文假名（平假名/片假名）
-                if title_lang in ("zh", "non_zh", "ja"):
-                    locked = func.coalesce(TmdbDeepMeta.custom_title, "")
-                    han = locked.regexp_match("[\u3400-\u4dbf\u4e00-\u9fff]")
-                    kana = locked.regexp_match("[\u3040-\u30ff\uff66-\uff9d]")
-                    if title_lang == "ja":
-                        lang_cond = kana
-                    elif title_lang == "zh":
-                        lang_cond = and_(han, not_(kana))
-                    else:  # non_zh
-                        lang_cond = not_(and_(han, not_(kana)))
-                    stmt = stmt.where(lang_cond)
+                if conds:
+                    stmt = stmt.where(*conds)
 
                 # 3. 计算总数
                 count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -161,6 +192,17 @@ class TmdbFullBrowser:
         except Exception as e:
             logger.error(f"数据库浏览查询失败: {e}")
             return {"total": 0, "items": []}
+
+    @staticmethod
+    async def select_targets(**filters) -> list:
+        """按筛选条件返回待刷新目标 [(tmdb_id, media_type, title), ...]。
+        与 browse 共用 _build_conditions，保证「全量刷新」作用于当前筛选结果。"""
+        async with await TmdbFullDB.get_session() as session:
+            conds = await TmdbFullBrowser._build_conditions(session, **filters)
+            stmt = select(TmdbDeepMeta.tmdb_id, TmdbDeepMeta.media_type, TmdbDeepMeta.title)
+            if conds:
+                stmt = stmt.where(*conds)
+            return (await session.execute(stmt)).all()
 
     @staticmethod
     async def export_dictionary() -> Dict[str, List[str]]:
