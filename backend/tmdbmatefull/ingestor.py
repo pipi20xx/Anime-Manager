@@ -43,27 +43,23 @@ class TmdbFullIngestor:
                 return None
 
     @staticmethod
-    def pick_preferred_title(tmdb_data: Dict[str, Any], media_type: str, avoid_kana: bool = False) -> Optional[str]:
-        """从 TMDB 原始数据里挑一个最佳标题。
+    def pick_preferred_title(tmdb_data: Dict[str, Any], media_type: str, avoid_kana: bool = True) -> Optional[str]:
+        """按「华语优先」顺序取第一个可用标题（用于修复/预防被锁成日语的名字）。
 
-        avoid_kana=True 时只返回「不含日文假名」的候选（用于修复被锁成日语的名称）：
-          中文(CN/SG/HK/TW) > 英文(iso_639_1=en 或 US/GB) > TMDB 当前 title/name > original_title
-        找不到合适候选时返回 None（调用方应保留原值）。
+        顺序就是：CN → SG → HK → TW（原产地含 CN 且原语言为中文时优先用原始名）。
+        - 取到的标题**整段采用**（哪怕里面是中英混合，也完整保留，不裁剪）。
+        - 槽位里即使是纯英文也采用（因为它来自华语地区槽位）。
+        - 都不存在 → 返回 None（调用方保留原锁定名）。
+        - avoid_kana=True 时，跳过含日文假名的候选。
         """
         translations = tmdb_data.get("translations", {}).get("translations", []) or []
         title_dict: Dict[str, str] = {}
-        english: list = []
         for tr in translations:
             iso = tr.get("iso_3166_1")
-            lang = (tr.get("iso_639_1") or "").lower()
             d = tr.get("data", {}) or {}
             t = d.get("title") or d.get("name")
-            if not t:
-                continue
-            if iso and iso not in title_dict:
+            if t and iso and iso not in title_dict:
                 title_dict[iso] = t
-            if lang == "en":
-                english.append(t)
 
         orig_title = tmdb_data.get("original_title") if media_type == "movie" else tmdb_data.get("original_name")
         countries = tmdb_data.get("origin_country") or [c.get("iso_3166_1") for c in tmdb_data.get("production_countries", []) or []]
@@ -72,22 +68,14 @@ class TmdbFullIngestor:
         candidates = []
         if "CN" in (countries or []) and orig_lang == "zh" and orig_title:
             candidates.append(orig_title)
-        candidates += [
-            title_dict.get("CN"), title_dict.get("SG"), title_dict.get("HK"), title_dict.get("TW"),
-            *english,
-            title_dict.get("US"), title_dict.get("GB"),
-            tmdb_data.get("title"), tmdb_data.get("name"),
-            orig_title,
-        ]
+        candidates += [title_dict.get("CN"), title_dict.get("SG"), title_dict.get("HK"), title_dict.get("TW")]
 
-        seen = set()
         for c in candidates:
             if not c:
                 continue
             s = str(c).strip()
-            if not s or s in seen:
+            if not s:
                 continue
-            seen.add(s)
             if avoid_kana and has_japanese_kana(s):
                 continue
             return s
