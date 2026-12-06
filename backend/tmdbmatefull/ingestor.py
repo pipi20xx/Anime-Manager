@@ -1,4 +1,5 @@
 import json
+import re
 import httpx
 import logging
 from typing import Dict, Any, Optional
@@ -10,6 +11,13 @@ from .models import TmdbDeepMeta, MediaTitleIndex, RefGenre, RefCompany, RefKeyw
 from .database import TmdbFullDB
 
 logger = logging.getLogger(__name__)
+
+# 日文假名（平假名/片假名/半角片假名）；含假名视为「日语锁定名」
+_KANA_RE = re.compile(r"[\u3040-\u30ff\uff66-\uff9d]")
+
+
+def has_japanese_kana(text: Any) -> bool:
+    return bool(text) and bool(_KANA_RE.search(str(text)))
 
 class TmdbFullIngestor:
     """
@@ -40,6 +48,57 @@ class TmdbFullIngestor:
             except Exception as e:
                 logger.error(f"抓取 {media_type}/{tmdb_id} 失败: {e}")
                 return None
+
+    @staticmethod
+    def pick_preferred_title(tmdb_data: Dict[str, Any], media_type: str, avoid_kana: bool = False) -> Optional[str]:
+        """从 TMDB 原始数据里挑一个最佳标题。
+
+        avoid_kana=True 时只返回「不含日文假名」的候选（用于修复被锁成日语的名称）：
+          中文(CN/SG/HK/TW) > 英文(iso_639_1=en 或 US/GB) > TMDB 当前 title/name > original_title
+        找不到合适候选时返回 None（调用方应保留原值）。
+        """
+        translations = tmdb_data.get("translations", {}).get("translations", []) or []
+        title_dict: Dict[str, str] = {}
+        english: list = []
+        for tr in translations:
+            iso = tr.get("iso_3166_1")
+            lang = (tr.get("iso_639_1") or "").lower()
+            d = tr.get("data", {}) or {}
+            t = d.get("title") or d.get("name")
+            if not t:
+                continue
+            if iso and iso not in title_dict:
+                title_dict[iso] = t
+            if lang == "en":
+                english.append(t)
+
+        orig_title = tmdb_data.get("original_title") if media_type == "movie" else tmdb_data.get("original_name")
+        countries = tmdb_data.get("origin_country") or [c.get("iso_3166_1") for c in tmdb_data.get("production_countries", []) or []]
+        orig_lang = tmdb_data.get("original_language", "unknown")
+
+        candidates = []
+        if "CN" in (countries or []) and orig_lang == "zh" and orig_title:
+            candidates.append(orig_title)
+        candidates += [
+            title_dict.get("CN"), title_dict.get("SG"), title_dict.get("HK"), title_dict.get("TW"),
+            *english,
+            title_dict.get("US"), title_dict.get("GB"),
+            tmdb_data.get("title"), tmdb_data.get("name"),
+            orig_title,
+        ]
+
+        seen = set()
+        for c in candidates:
+            if not c:
+                continue
+            s = str(c).strip()
+            if not s or s in seen:
+                continue
+            seen.add(s)
+            if avoid_kana and has_japanese_kana(s):
+                continue
+            return s
+        return None
 
     @staticmethod
     async def save_to_db(tmdb_data: Dict[str, Any], media_type: str) -> bool:
@@ -125,18 +184,27 @@ class TmdbFullIngestor:
                     updated_at=datetime.now()
                 )
                 
-                # [CORE LOGIC] 永久名称锁定
-                if existing:
-                    # 如果库里已经有“固定名”，则继承它，不准被覆盖
-                    if existing.custom_title:
-                        deep_meta.custom_title = existing.custom_title
-                        deep_meta.is_custom = True
+                # [CORE LOGIC] 永久名称锁定（含「日语锁定名」自愈）
+                if existing and existing.custom_title:
+                    locked = existing.custom_title
+                    # 自愈：锁定名含日文假名（多见于早期数据不完整时误锁日语原名）→
+                    # 用本次最新数据重选一个非假名标题（中/英/中英混）；选不到则保留原值。
+                    if has_japanese_kana(locked):
+                        healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
+                        if healed and not has_japanese_kana(healed):
+                            deep_meta.custom_title = healed
+                            if healed != locked:
+                                logger.info(f"[名称自愈] {media_type}/{tmdb_id}: {locked!r} -> {healed!r}")
+                        else:
+                            deep_meta.custom_title = locked
                     else:
-                        # 还没固定，则用现在的
-                        deep_meta.custom_title = main_title
+                        deep_meta.custom_title = locked
+                    deep_meta.is_custom = True
                 else:
-                    # 全新记录，固化第一次见到的名字
-                    deep_meta.custom_title = main_title
+                    # 全新记录（或无固定名）：优先固化一个「非假名」标题（中/英/中英混），
+                    # 避免早期数据不完整时把日语原名直接锁死；确实只有日语才退回 main_title。
+                    initial_locked = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True) or main_title
+                    deep_meta.custom_title = initial_locked
                 
                 await session.merge(deep_meta)
                 

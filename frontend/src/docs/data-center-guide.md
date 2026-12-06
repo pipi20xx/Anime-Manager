@@ -241,6 +241,7 @@ CREATE INDEX ON metadata.media_title_index (media_type);
 **脱水入库（save_to_db）：**
 - **华语优先**：标题/简介按 简中(CN) > 新加坡(SG) > 香港(HK) > 台湾(TW) > 默认 > 原始 的优先级挑选；原产地为中国大陆且原始语言为中文时直接用原始名称（通常是简体中文）
 - **永久名称锁定**：库中已有 `custom_title` 则继承不覆盖；没有则以本次标题固化。`is_custom` 默认开启锁定
+- **日语锁定名自愈**：若既有 `custom_title` 含日文假名（早期数据不完整时误锁的日语原名），刷新时用最新数据重选一个非假名标题（中/英/中英混）覆盖；选不到则保留。新建记录也优先固化非假名标题，避免再次误锁
 - **索引表重建**：`media_title_index` 按该 ID 先清空再批量插入，标题按来源分级 primary（主标题）/ original（原名）/ translation（翻译）/ alias（别名）
 - **参考表维护**：`ref_genres` / `ref_companies` / `ref_keywords` 以 ON CONFLICT DO UPDATE 批量 Upsert
 
