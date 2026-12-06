@@ -24,7 +24,7 @@ const { mappingCache, fetchMappingCache } = useMappingCache()
 const loading = ref(false)
 const saving = ref(false)
 
-const cfg = reactive<any>({ fetch: {}, title: {}, overview: {}, self_heal: {} })
+const cfg = reactive<any>({ fetch: {}, title: {}, overview: {}, self_heal: {}, online: {} })
 const newRegion = reactive<{ title: string; overview: string; heal: string }>({ title: '', overview: '', heal: '' })
 
 const DEFAULT = {
@@ -32,6 +32,7 @@ const DEFAULT = {
   title: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default', 'original'], prefer_original_when_cn_zh: true, lock_on_ingest: true },
   overview: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default'] },
   self_heal: { enabled: true, region_order: ['CN', 'SG', 'HK', 'TW'] },
+  online: { language: 'zh-CN', search_language: 'zh-CN', timeout_seconds: 10, append_to_response: ['credits', 'external_ids', 'images'], include_image_language: 'en,null', cache: { enabled: true, search_ttl_hours: 6, detail_ttl_hours: 168, season_ttl_hours: 6, alt_titles_ttl_hours: 6 } },
 }
 
 const languagePresets = ['zh-CN', 'zh-TW', 'zh-HK', 'en-US', 'ja-JP', 'ko-KR']
@@ -76,14 +77,30 @@ function ensureShape() {
   if (!Array.isArray(cfg.overview.fallback)) cfg.overview.fallback = [...DEFAULT.overview.fallback]
   if (cfg.self_heal.enabled == null) cfg.self_heal.enabled = true
   if (!Array.isArray(cfg.self_heal.region_order)) cfg.self_heal.region_order = [...DEFAULT.self_heal.region_order]
+  cfg.online ||= {}
+  if (!cfg.online.language) cfg.online.language = 'zh-CN'
+  if (!cfg.online.search_language) cfg.online.search_language = cfg.online.language || 'zh-CN'
+  if (cfg.online.timeout_seconds == null) cfg.online.timeout_seconds = 10
+  if (!Array.isArray(cfg.online.append_to_response) || !cfg.online.append_to_response.length) {
+    cfg.online.append_to_response = [...DEFAULT.online.append_to_response]
+  }
+  if (cfg.online.include_image_language == null) cfg.online.include_image_language = 'en,null'
+  cfg.online.cache ||= {}
+  if (cfg.online.cache.enabled == null) cfg.online.cache.enabled = true
+  if (cfg.online.cache.search_ttl_hours == null) cfg.online.cache.search_ttl_hours = 6
+  if (cfg.online.cache.detail_ttl_hours == null) cfg.online.cache.detail_ttl_hours = 168
+  if (cfg.online.cache.season_ttl_hours == null) cfg.online.cache.season_ttl_hours = 6
+  if (cfg.online.cache.alt_titles_ttl_hours == null) cfg.online.cache.alt_titles_ttl_hours = 6
 }
 
 async function fetchConfig() {
   loading.value = true
   try {
     const data = await configApi.getConfig()
-    const t = (data && (data as any).tmdb_full) || {}
-    Object.assign(cfg, JSON.parse(JSON.stringify(t)))
+    const full = (data && (data as any).tmdb_full) || {}
+    const online = (data && (data as any).tmdb_online) || {}
+    Object.assign(cfg, JSON.parse(JSON.stringify(full)))
+    cfg.online = JSON.parse(JSON.stringify(online))
     ensureShape()
   } catch {
     showError('读取 TMDB 配置失败')
@@ -171,10 +188,24 @@ async function save() {
           enabled: !!cfg.self_heal.enabled,
           region_order: (cfg.self_heal.region_order || []).filter(Boolean),
         },
+        online: {
+          language: String(cfg.online.language || 'zh-CN').trim() || 'zh-CN',
+          search_language: String(cfg.online.search_language || cfg.online.language || 'zh-CN').trim() || 'zh-CN',
+          timeout_seconds: Number(cfg.online.timeout_seconds) || 10,
+          append_to_response: (cfg.online.append_to_response || []).map((x: string) => String(x).trim()).filter(Boolean),
+          include_image_language: String(cfg.online.include_image_language || 'en,null').trim() || 'en,null',
+          cache: {
+            enabled: !!cfg.online.cache?.enabled,
+            search_ttl_hours: Number(cfg.online.cache?.search_ttl_hours) || 6,
+            detail_ttl_hours: Number(cfg.online.cache?.detail_ttl_hours) || 168,
+            season_ttl_hours: Number(cfg.online.cache?.season_ttl_hours) || 6,
+            alt_titles_ttl_hours: Number(cfg.online.cache?.alt_titles_ttl_hours) || 6,
+          },
+        },
       },
     }
     await configApi.saveConfig(body)
-    success('TMDB 完整数据配置已保存')
+    success('TMDB 设置已保存')
     await fetchConfig()
   } catch (e: any) {
     showError(e?.message || '保存失败')
@@ -213,13 +244,20 @@ onMounted(() => {
       地区顺序中的标题/简介来自抓取的 <code>translations</code>（一次性返回全语言），与「请求语言」无关；<code>translations</code> 会强制保留。
     </v-alert>
 
+    <!-- ===== 分组一：TMDB 完整数据设置 ===== -->
+    <div class="d-flex align-center ga-2 mt-2 mb-1">
+      <v-icon color="primary" size="22">mdi-database-cog-outline</v-icon>
+      <span class="text-h6 font-weight-bold">TMDB 完整数据设置</span>
+    </div>
+    <div class="text-caption text-medium-emphasis mb-3">抓取 TMDB 完整档案并写入数据中心 tmdb_deep_meta（抓取语言、标题/简介地区顺序、锁定与自愈）。</div>
+
     <!-- 抓取 -->
     <v-card class="glass-card mb-4">
       <SectionHeader card-title icon="mdi-cloud-download-outline" title="抓取请求" />
       <v-card-text class="pa-4">
         <v-row density="compact">
           <v-col cols="12" sm="6">
-            <v-combobox v-model="cfg.fetch.language" :items="languagePresets" label="请求语言 (language)" density="compact" variant="outlined" hide-details hint="影响主对象默认标题/简介语言；不影响多地区 translations" persistent-hint />
+            <v-combobox v-model="cfg.fetch.language" :items="languagePresets" label="入库请求语言 (language)" density="compact" variant="outlined" hide-details hint="仅影响入库主字段（title/name/overview）的默认语言；多地区标题仍来自 translations" persistent-hint />
           </v-col>
           <v-col cols="12" sm="6">
             <v-text-field v-model="cfg.fetch.timeout_seconds" type="number" label="超时（秒）" density="compact" variant="outlined" hide-details />
@@ -341,6 +379,59 @@ onMounted(() => {
           <v-combobox v-model="newRegion.heal" :items="countryOptions" item-title="title" item-value="value" label="添加地区码" density="compact" variant="outlined" hide-details style="max-width: 220px" @keyup.enter="addRegion('heal', cfg.self_heal.region_order)" />
           <v-btn size="small" variant="tonal" prepend-icon="mdi-plus" @click="addRegion('heal', cfg.self_heal.region_order)">添加</v-btn>
         </div>
+      </v-card-text>
+    </v-card>
+
+    <!-- ===== 分组二：TMDB 统一入口设置 ===== -->
+    <div class="d-flex align-center ga-2 mt-2 mb-1">
+      <v-icon color="primary" size="22">mdi-cloud-search-outline</v-icon>
+      <span class="text-h6 font-weight-bold">TMDB 统一入口设置</span>
+    </div>
+    <div class="text-caption text-medium-emphasis mb-3">识别时在线搜索/详情（TMDBProvider）的请求参数与缓存。</div>
+
+    <!-- TMDB 统一入口：识别在线请求（搜索 / 详情 / 缓存） -->
+    <v-card class="glass-card mb-4">
+      <SectionHeader card-title icon="mdi-cloud-search-outline" title="识别在线（搜索 / 详情 / 缓存）" />
+      <v-card-text class="pa-4">
+        <div class="text-caption text-medium-emphasis mb-3">
+          识别时若本地档案缺失，会调用 TMDB 在线接口（统一入口）做搜索/详情；结果会写入 discover_cache 缓存。这里配置其请求参数与缓存 TTL（不影响上面的「完整数据入库」）。
+        </div>
+        <v-row density="compact">
+          <v-col cols="12" sm="6" md="3">
+            <v-combobox v-model="cfg.online.language" :items="languagePresets" label="在线详情语言 (language)" density="compact" variant="outlined" hide-details hint="识别时在线详情请求返回的标题/简介语言" persistent-hint />
+          </v-col>
+          <v-col cols="12" sm="6" md="3">
+            <v-combobox v-model="cfg.online.search_language" :items="languagePresets" label="搜索默认语言 (search_language)" density="compact" variant="outlined" hide-details />
+          </v-col>
+          <v-col cols="12" sm="6" md="3">
+            <v-text-field v-model="cfg.online.timeout_seconds" type="number" label="超时（秒）" density="compact" variant="outlined" hide-details />
+          </v-col>
+          <v-col cols="12" sm="6" md="3">
+            <v-text-field v-model="cfg.online.include_image_language" label="图片语言 (include_image_language)" density="compact" variant="outlined" hide-details />
+          </v-col>
+        </v-row>
+        <div class="text-subtitle-2 font-weight-medium mt-3 mb-1">附加字段（append_to_response）</div>
+        <v-combobox v-model="cfg.online.append_to_response" :items="appendPresets" label="选择要附加抓取的数据" density="compact" variant="outlined" multiple chips closable-chips hide-details />
+        <div class="text-caption text-medium-emphasis mt-1">识别在线详情常用：credits（演职员）、external_ids（外部 ID）、images（图片）、videos（预告）。</div>
+
+        <v-divider class="my-3" />
+        <div class="text-subtitle-2 font-weight-medium mb-1">缓存（discover_cache）</div>
+        <v-switch v-model="cfg.online.cache.enabled" label="启用在线请求缓存（关闭后每次识别都直连 TMDB，不读不写缓存）" color="primary" density="compact" hide-details class="mb-2" />
+        <v-row density="compact">
+          <v-col cols="6" sm="3">
+            <v-text-field v-model="cfg.online.cache.search_ttl_hours" type="number" label="搜索缓存 (小时)" density="compact" variant="outlined" hide-details />
+          </v-col>
+          <v-col cols="6" sm="3">
+            <v-text-field v-model="cfg.online.cache.detail_ttl_hours" type="number" label="详情缓存 (小时)" density="compact" variant="outlined" hide-details />
+          </v-col>
+          <v-col cols="6" sm="3">
+            <v-text-field v-model="cfg.online.cache.season_ttl_hours" type="number" label="季详情缓存 (小时)" density="compact" variant="outlined" hide-details />
+          </v-col>
+          <v-col cols="6" sm="3">
+            <v-text-field v-model="cfg.online.cache.alt_titles_ttl_hours" type="number" label="别名缓存 (小时)" density="compact" variant="outlined" hide-details />
+          </v-col>
+        </v-row>
+        <div class="text-caption text-medium-emphasis mt-1">缓存存于 discover_cache；详情/别名默认 7 天，搜索/季详情默认 6 小时。</div>
       </v-card-text>
     </v-card>
   </div>

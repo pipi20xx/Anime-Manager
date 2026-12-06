@@ -17,6 +17,34 @@ class TMDBProvider:
         config_key = ConfigManager.get_config().get("tmdb_api_key")
         self.api_key = api_key or config_key
         self.proxy = ConfigManager.get_proxy("tmdb")
+        # 在线请求配置（系统设置 → TMDB 设置 → 识别在线请求）
+        online = ConfigManager.get_tmdb_online_config() or {}
+        self.language = (online.get("language") or "zh-CN").strip() or "zh-CN"
+        self.search_language = (online.get("search_language") or self.language).strip() or self.language
+        try:
+            self.timeout = float(online.get("timeout_seconds") or 10)
+        except (TypeError, ValueError):
+            self.timeout = 10.0
+        append = online.get("append_to_response") or ["credits", "external_ids", "images"]
+        if isinstance(append, (list, tuple)):
+            append = ",".join(str(a).strip() for a in append if str(a).strip())
+        self.append_to_response = str(append)
+        self.include_image_language = online.get("include_image_language") or "en,null"
+        # 缓存配置（discover_cache 的结构化缓存）
+        cache = online.get("cache", {}) or {}
+        self.cache_enabled = cache.get("enabled", True)
+
+        def _ttl_hours(key: str, default: float) -> float:
+            try:
+                v = cache.get(key)
+                return float(v) if v is not None else float(default)
+            except (TypeError, ValueError):
+                return float(default)
+
+        self.cache_search_hours = _ttl_hours("search_ttl_hours", 6)
+        self.cache_detail_hours = _ttl_hours("detail_ttl_hours", 24 * 7)
+        self.cache_season_hours = _ttl_hours("season_ttl_hours", 6)
+        self.cache_alt_titles_hours = _ttl_hours("alt_titles_ttl_hours", 6)
 
     def _resolve_segmentation(self, logs: Any) -> bool:
         """标题分词开关：优先本次识别的显式覆盖（RecognitionContext），否则回退全局配置"""
@@ -42,7 +70,7 @@ class TMDBProvider:
             elif isinstance(logs, list): logs.append(msg)
 
         params["api_key"] = self.api_key
-        params["language"] = params.get("language", "zh-CN")
+        params["language"] = params.get("language", self.language)
         
         full_url = f"{TMDBProvider.BASE_URL}{endpoint}"
         log_params = {k: ("****" if k == "api_key" else v) for k, v in params.items()}
@@ -55,7 +83,7 @@ class TMDBProvider:
         else:
             log_audit("TMDB", "请求", f"GET {endpoint}?{query_str} [直连]")
 
-        async with httpx.AsyncClient(timeout=10, proxy=self.proxy) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, proxy=self.proxy) as client:
             try:
                 # [DEBUG] 记录实际发送的请求 URL（URL 中空格显示为 + / 中文为 %XX，为编码后的正常形式）
                 debug_request = client.build_request('GET', full_url, params=params)
@@ -213,10 +241,11 @@ class TMDBProvider:
 
     async def get_subject_details(self, tmdb_id: str, media_type: str, logs: Any = None) -> Optional[Dict]:
         cache_key = f"tmdb:detail:v6:{media_type}:{tmdb_id}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
+        if self.cache_enabled:
+            cached = await MetaCacheManager.get_discover_cache(cache_key)
+            if cached: return cached
 
-        data, _ = await self._fetch(f"/{media_type}/{tmdb_id}", {"append_to_response": "credits,external_ids,images", "include_image_language": "en,null"}, logs=logs)
+        data, _ = await self._fetch(f"/{media_type}/{tmdb_id}", {"append_to_response": self.append_to_response, "include_image_language": self.include_image_language}, logs=logs)
         if not data: return None
         
         cast_list = []
@@ -255,7 +284,8 @@ class TMDBProvider:
         
         result = {**data, **norm}
         
-        await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=24 * 7)
+        if self.cache_enabled:
+            await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=self.cache_detail_hours)
         return result
 
     async def get_details(self, tmdb_id: str, media_type: str, logs: Any = None) -> Optional[Dict]:
@@ -266,8 +296,9 @@ class TMDBProvider:
         获取指定季度的详细信息和剧集列表
         """
         cache_key = f"tmdb:season:v2:{tmdb_id}:{season_number}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
+        if self.cache_enabled:
+            cached = await MetaCacheManager.get_discover_cache(cache_key)
+            if cached: return cached
 
         endpoint = f"/tv/{tmdb_id}/season/{season_number}"
         data, _ = await self._fetch(endpoint, logs=logs)
@@ -298,7 +329,8 @@ class TMDBProvider:
         }
         
         result = {"season_info": season_info, "episodes": episodes}
-        await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=6)
+        if self.cache_enabled:
+            await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=self.cache_season_hours)
         return result
 
     async def get_recommendations(self, tmdb_id: str, media_type: str, logs: Any = None) -> List[Dict]:
@@ -329,7 +361,7 @@ class TMDBProvider:
         await MetaCacheManager.set_discover_cache(cache_key, formatted, expire_hours=24)
         return formatted
 
-    async def search(self, query: str, year: Optional[str], media_type: str, logs: Any = None, lang: str = "zh-CN", use_cache: bool = True) -> Tuple[List[Dict], bool]:
+    async def search(self, query: str, year: Optional[str], media_type: str, logs: Any = None, lang: str = None, use_cache: bool = True) -> Tuple[List[Dict], bool]:
         """
         TMDB 搜索接口
         
@@ -338,8 +370,9 @@ class TMDBProvider:
             - results: 搜索结果列表
             - success: True 表示请求成功，False 表示网络错误
         """
+        lang = lang or self.search_language
         cache_key = f"tmdb:search:{media_type}:{lang}:{query}:{year or ''}"
-        if use_cache:
+        if use_cache and self.cache_enabled:
             cached = await MetaCacheManager.get_discover_cache(cache_key)
             if cached:
                 # [DEBUG] 记录缓存命中
@@ -369,11 +402,11 @@ class TMDBProvider:
             data_retry, retry_success = await self._fetch(f"/search/{media_type}", params, logs=logs)
             if retry_success and data_retry: results = data_retry.get("results", [])
             
-        if use_cache:
-            await MetaCacheManager.set_discover_cache(cache_key, results, expire_hours=6)
+        if use_cache and self.cache_enabled:
+            await MetaCacheManager.set_discover_cache(cache_key, results, expire_hours=self.cache_search_hours)
         return results, True
 
-    async def search_multi(self, query: str, year: Optional[str] = None, logs: Any = None, lang: str = "zh-CN", use_cache: bool = True) -> Tuple[List[Dict], bool]:
+    async def search_multi(self, query: str, year: Optional[str] = None, logs: Any = None, lang: str = None, use_cache: bool = True) -> Tuple[List[Dict], bool]:
         """
         TMDB 多类型搜索接口
         
@@ -382,8 +415,9 @@ class TMDBProvider:
             - results: 搜索结果列表
             - success: True 表示请求成功，False 表示网络错误
         """
+        lang = lang or self.search_language
         cache_key = f"tmdb:search:multi:{lang}:{query}:{year or ''}"
-        if use_cache:
+        if use_cache and self.cache_enabled:
             cached = await MetaCacheManager.get_discover_cache(cache_key)
             if cached: return cached, True
 
@@ -397,8 +431,8 @@ class TMDBProvider:
         
         results = [r for r in results if r.get("media_type") in ["movie", "tv"]]
         
-        if use_cache:
-            await MetaCacheManager.set_discover_cache(cache_key, results, expire_hours=6)
+        if use_cache and self.cache_enabled:
+            await MetaCacheManager.set_discover_cache(cache_key, results, expire_hours=self.cache_search_hours)
         return results, True
 
     async def smart_search(self, cn_name: Optional[str], en_name: Optional[str], year: Optional[str], media_type: str, logs: Any, anime_priority: bool = True, original_cn_name: Optional[str] = None) -> Optional[Dict]:
@@ -598,8 +632,9 @@ class TMDBProvider:
     async def _get_alt_titles(self, media_type: str, tmdb_id: str, logs: Any = None) -> List[str]:
         """[New] 拉取 TMDB 别名表 (alternative_titles)，结果长缓存（别名基本不变）"""
         cache_key = f"tmdb:alt_titles:{media_type}:{tmdb_id}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached is not None: return cached
+        if self.cache_enabled:
+            cached = await MetaCacheManager.get_discover_cache(cache_key)
+            if cached is not None: return cached
 
         data, success = await self._fetch(f"/{media_type}/{tmdb_id}/alternative_titles", logs=logs)
         titles: List[str] = []
@@ -608,7 +643,8 @@ class TMDBProvider:
                 name = t.get("title") or t.get("name")
                 if name: titles.append(name)
 
-        await MetaCacheManager.set_discover_cache(cache_key, titles, expire_hours=6)
+        if self.cache_enabled:
+            await MetaCacheManager.set_discover_cache(cache_key, titles, expire_hours=self.cache_alt_titles_hours)
         return titles
 
     async def _review_fuzzy_with_aliases(self, scored_pool, targets, cn_name, en_name, logs, anime_priority, year, default_type: str = "tv"):

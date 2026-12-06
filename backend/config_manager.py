@@ -58,6 +58,21 @@ class ConfigManager:
                 "region_order": ["CN", "SG", "HK", "TW"],
             },
         },
+        # ==== TMDB 识别在线请求（TMDBProvider：搜索/详情）可配置项 ====
+        "tmdb_online": {
+            "language": "zh-CN",
+            "search_language": "zh-CN",
+            "timeout_seconds": 10,
+            "append_to_response": ["credits", "external_ids", "images"],
+            "include_image_language": "en,null",
+            "cache": {
+                "enabled": True,
+                "search_ttl_hours": 6,
+                "detail_ttl_hours": 168,
+                "season_ttl_hours": 6,
+                "alt_titles_ttl_hours": 6,
+            },
+        },
         "jackett_url": "",
         "jackett_api_key": "",
         "jackett_password": "",
@@ -447,6 +462,13 @@ class ConfigManager:
         """返回 TMDB 完整数据的生效配置（默认值与用户配置深合并，保证新增键始终有默认值）。"""
         defaults = ConfigManager.DEFAULT_CONFIG.get("tmdb_full", {}) or {}
         user = (ConfigManager.get_config() or {}).get("tmdb_full", {}) or {}
+        return ConfigManager._deep_merge(defaults, user)
+
+    @staticmethod
+    def get_tmdb_online_config() -> Dict:
+        """返回 TMDB 识别在线请求（TMDBProvider）的生效配置。"""
+        defaults = ConfigManager.DEFAULT_CONFIG.get("tmdb_online", {}) or {}
+        user = (ConfigManager.get_config() or {}).get("tmdb_online", {}) or {}
         return ConfigManager._deep_merge(defaults, user)
 
     @staticmethod

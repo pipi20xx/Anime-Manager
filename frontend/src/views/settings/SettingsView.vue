@@ -30,7 +30,7 @@ const { registerHeaderTab } = useDynamicHeaderTab()
 registerHeaderTab({
   items: [
     { title: '基础配置', icon: 'mdi-cog-outline', tab: 'basic' },
-    { title: 'TMDB 完整数据', icon: 'mdi-database-cog-outline', tab: 'tmdb_full' },
+    { title: 'TMDB 设置', icon: 'mdi-database-cog-outline', tab: 'tmdb_full' },
     { title: '下载器管理', icon: 'mdi-download-circle-outline', tab: 'clients' },
     { title: '识别与订阅规则', icon: 'mdi-ruler-square', tab: 'rules' },
     { title: '账号与安全', icon: 'mdi-shield-account-outline', tab: 'account' },
