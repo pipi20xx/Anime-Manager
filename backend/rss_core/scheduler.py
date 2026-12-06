@@ -213,11 +213,13 @@ async def run_auto_match_for_feed(feed_id: int, entries: List[Dict], task_id: st
                         block_map, global_blocks, str(_fi.tmdb_id), _fi.media_type, _fi_meta
                     )
                     if _block_entry:
-                        _block_cond = SubscriptionMatcher.describe_block_conditions(_block_entry)
-                        logger.info(f"TMDB屏蔽列表命中: {entry_title} (tmdb_id={_fi.tmdb_id})")
+                        _hit_desc = SubscriptionMatcher.describe_block_hit(
+                            _block_entry, _fi.tmdb_title, _fi.tmdb_id, _fi.media_type,
+                            season=_fi.season, episode=_fi.episode
+                        )
+                        logger.info(f"TMDB屏蔽列表命中: {_hit_desc} (RSS: {entry_title})")
                         if task_id:
-                            _cond_suffix = f"（{_block_cond}）" if _block_cond else ""
-                            await log_task(task_id, f"🚫 TMDB屏蔽列表命中{_cond_suffix}，跳过规则匹配: {entry_title}")
+                            await log_task(task_id, f"🚫 TMDB屏蔽列表命中 {_hit_desc}，跳过规则匹配: {entry_title}")
                         await SubscriptionMatcher.apply_tmdb_block(
                             _block_entry, _fi_meta, guid, entry_title,
                             feed_id=feed_id, description=entry.get('description')

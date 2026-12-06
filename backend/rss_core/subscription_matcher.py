@@ -84,10 +84,13 @@ class SubscriptionMatcher:
             entries = await db.all(TmdbBlocklist, select(TmdbBlocklist))
         for e in entries:
             payload = {
+                "id": e.id,
                 "tmdb_id": str(e.tmdb_id or "").strip(),
                 "media_type": e.media_type or "tv",
                 "conditions": e.conditions or {},
                 "negate": bool(getattr(e, "negate", False)),
+                "title": str(getattr(e, "title", "") or "").strip(),
+                "reason": str(getattr(e, "reason", "") or "").strip(),
             }
             if payload["tmdb_id"]:
                 block_map[(payload["tmdb_id"], payload["media_type"])] = payload
@@ -200,6 +203,48 @@ class SubscriptionMatcher:
         prefix = "全局" if not entry.get("tmdb_id") else ""
         label = f"{prefix}反向条件" if entry.get("negate") else f"{prefix}条件"
         return f"{label}: {cond}"
+
+    @staticmethod
+    def _media_type_label(media_type: Optional[str]) -> str:
+        """媒体类型中文标签（日志展示用）。"""
+        if media_type == "tv":
+            return "剧集"
+        if media_type == "movie":
+            return "电影"
+        if media_type in (None, "", "all"):
+            return "全部"
+        return str(media_type)
+
+    @staticmethod
+    def describe_block_entry(entry: Dict[str, Any]) -> str:
+        """屏蔽条目身份描述（日志用）：优先备注名，其次条件摘要（全局条目补全局类型名），再退化为锚定 TMDB ID。"""
+        name = str(entry.get("title") or "").strip()
+        cond = SubscriptionMatcher.describe_block_conditions(entry)
+        if name:
+            return f"{name}（{cond}）" if cond else name
+        if cond:
+            if not entry.get("tmdb_id"):
+                kind = "全局反向屏蔽" if entry.get("negate") else "全局条件屏蔽"
+                return f"{kind}（{cond}）"
+            return cond
+        if entry.get("tmdb_id"):
+            return f"TMDB {entry['tmdb_id']}"
+        return "全局反向屏蔽" if entry.get("negate") else "全局条件屏蔽"
+
+    @staticmethod
+    def describe_block_hit(entry: Dict[str, Any], tmdb_title: Optional[str],
+                           tmdb_id: Optional[str], media_type: Optional[str],
+                           season: Optional[Any] = None, episode: Optional[Any] = None) -> str:
+        """统一构造屏蔽命中描述（logger 与任务日志复用）：
+        条目身份 + 识别出的作品名称、TMDB ID、类型，附带 S/E（剧集）。"""
+        title = str(tmdb_title or "").strip() or "未识别标题"
+        media_label = SubscriptionMatcher._media_type_label(media_type)
+        ep = ""
+        _has_season = season is not None and str(season).strip() not in ("", "None")
+        _has_episode = episode is not None and str(episode).strip() not in ("", "None")
+        if _has_season and _has_episode:
+            ep = f" S{season}E{episode}"
+        return f"[{SubscriptionMatcher.describe_block_entry(entry)}]《{title}》(tmdb_id={tmdb_id or '-'}, 类型={media_label}){ep}"
 
     @staticmethod
     async def apply_tmdb_block(entry: Dict[str, Any], meta: Dict[str, Any], guid: str, title: str,
@@ -402,12 +447,14 @@ class SubscriptionMatcher:
                         )
                         if _block_entry:
                             _tmdb_blocked = True
-                            _block_cond = SubscriptionMatcher.describe_block_conditions(_block_entry)
-                            logger.debug(f"TMDB屏蔽列表命中: {final_result.get('title')} (tmdb_id={final_result.get('tmdb_id')})")
+                            _hit_desc = SubscriptionMatcher.describe_block_hit(
+                                _block_entry, final_result.get("title"), final_result.get("tmdb_id"),
+                                _block_media, season=final_result.get("season"), episode=final_result.get("episode")
+                            )
+                            logger.debug(f"TMDB屏蔽列表命中: {_hit_desc} (RSS: {title})")
                             if task_id:
                                 from task_history import log_task as _log_task
-                                _cond_suffix = f"（{_block_cond}）" if _block_cond else ""
-                                await _log_task(task_id, f"🚫 TMDB屏蔽列表命中{_cond_suffix}，标记已下载: {final_result.get('title')} S{final_result.get('season')}E{final_result.get('episode')}")
+                                await _log_task(task_id, f"🚫 TMDB屏蔽列表命中 {_hit_desc}，标记已下载")
                             await SubscriptionMatcher.apply_tmdb_block(
                                 _block_entry, final_result, guid, title,
                                 feed_id=db_item.feed_id, description=entry.get('description')
@@ -609,11 +656,13 @@ class SubscriptionMatcher:
                 block_map, global_blocks, str(db_item.tmdb_id), db_item.media_type, item_data
             )
             if _block_entry:
-                _block_cond = SubscriptionMatcher.describe_block_conditions(_block_entry)
-                logger.debug(f"TMDB屏蔽列表命中(回溯): {title} (tmdb_id={db_item.tmdb_id})")
+                _hit_desc = SubscriptionMatcher.describe_block_hit(
+                    _block_entry, db_item.tmdb_title, db_item.tmdb_id, db_item.media_type,
+                    season=db_item.season, episode=db_item.episode
+                )
+                logger.debug(f"TMDB屏蔽列表命中(回溯): {_hit_desc} (RSS: {title})")
                 if task_id:
-                    _cond_suffix = f"（{_block_cond}）" if _block_cond else ""
-                    await log_task(task_id, f"🚫 TMDB屏蔽列表命中{_cond_suffix}，标记已下载: {title}")
+                    await log_task(task_id, f"🚫 TMDB屏蔽列表命中 {_hit_desc}，标记已下载")
                 await SubscriptionMatcher.apply_tmdb_block(
                     _block_entry, item_data, guid, title,
                     feed_id=db_item.feed_id, description=entry.get('description')
