@@ -31,7 +31,7 @@ const DEFAULT = {
   fetch: { language: 'zh-CN', append_to_response: ['alternative_titles', 'keywords', 'translations', 'credits'], timeout_seconds: 20 },
   title: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default', 'original'], prefer_original_when_cn_zh: true, lock_on_ingest: true },
   overview: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default'] },
-  self_heal: { enabled: true, target_lang: 'zh', trigger: 'ja', region_order: ['CN', 'SG', 'HK', 'TW'], auto_on_ingest: false, auto_on_ingest_cooldown_hours: 24 },
+  self_heal: { enabled: true, target_lang: 'zh', trigger: 'ja', region_order: ['CN', 'SG', 'HK', 'TW'], strict_lang: false, auto_on_ingest: false, auto_on_ingest_cooldown_hours: 24 },
   simplified: { enabled: false, mode: 't2s' },
   online: { language: 'zh-CN', search_language: 'zh-CN', timeout_seconds: 10, append_to_response: ['credits', 'external_ids', 'images'], include_image_language: 'en,null', cache: { enabled: true, search_ttl_hours: 6, detail_ttl_hours: 168, season_ttl_hours: 6, alt_titles_ttl_hours: 6 } },
 }
@@ -100,6 +100,7 @@ function ensureShape() {
   if (!cfg.self_heal.target_lang) cfg.self_heal.target_lang = 'zh'
   if (!cfg.self_heal.trigger) cfg.self_heal.trigger = 'ja'
   if (!Array.isArray(cfg.self_heal.region_order)) cfg.self_heal.region_order = [...DEFAULT.self_heal.region_order]
+  if (cfg.self_heal.strict_lang == null) cfg.self_heal.strict_lang = false
   if (cfg.self_heal.auto_on_ingest == null) cfg.self_heal.auto_on_ingest = false
   if (cfg.self_heal.auto_on_ingest_cooldown_hours == null) cfg.self_heal.auto_on_ingest_cooldown_hours = 24
   cfg.simplified ||= {}
@@ -217,6 +218,7 @@ async function save() {
           target_lang: String(cfg.self_heal.target_lang || 'zh').trim() || 'zh',
           trigger: String(cfg.self_heal.trigger || 'ja').trim() || 'ja',
           region_order: (cfg.self_heal.region_order || []).filter(Boolean),
+          strict_lang: !!cfg.self_heal.strict_lang,
           auto_on_ingest: !!cfg.self_heal.auto_on_ingest,
           auto_on_ingest_cooldown_hours: Number(cfg.self_heal.auto_on_ingest_cooldown_hours) || 24,
         },
@@ -400,6 +402,7 @@ onMounted(() => {
             <v-select v-model="cfg.self_heal.trigger" :items="triggerOptions" label="触发条件" density="compact" variant="outlined" hide-details />
           </v-col>
         </v-row>
+        <v-switch v-model="cfg.self_heal.strict_lang" label="严格匹配目标语言：候选必须真的命中目标语言才采用（关闭则与原行为一致，允许目标语言槽位里的其它语言，如中文地区槽位里的英文）" color="primary" density="compact" hide-details class="mb-2" />
         <v-switch v-model="cfg.self_heal.auto_on_ingest" label="追剧入库时自动自愈：识别到已有档案且锁定名不是目标语言时，自动重新抓取 TMDB 尝试修复（会修改名称）" color="primary" density="compact" hide-details class="mb-2" />
         <v-text-field v-if="cfg.self_heal.auto_on_ingest" v-model="cfg.self_heal.auto_on_ingest_cooldown_hours" type="number" label="自动自愈冷却时间（小时）" density="compact" variant="outlined" hide-details hint="同一条记录两次自动自愈尝试的最小间隔，防止同一批文件重复请求 TMDB" persistent-hint class="mb-2" style="max-width: 260px" />
         <div class="text-caption text-medium-emphasis mb-2">目标语言候选地区顺序（越靠前优先级越高；直接拖动卡片调整顺序，切换目标语言会重置为对应默认值）</div>

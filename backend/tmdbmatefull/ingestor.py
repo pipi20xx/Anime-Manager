@@ -149,13 +149,15 @@ class TmdbFullIngestor:
         media_type: str,
         target_lang: str = "zh",
         region_order: Optional[list] = None,
+        strict_lang: bool = False,
     ) -> Optional[str]:
         """按「目标语言 + 地区优先级」挑一个标题（用于自愈 / 新记录防误锁）。
 
-        - 原始名：original_language 命中目标语言时优先。
-        - translations：iso_639_1 前缀命中目标语言，按 region_order 排序。
-        - alternative_titles：按目标语言对应的地区集合兜底（只带地区，无语言字段）。
-        - 每个候选都用 detect_title_lang 校验，必须真的命中目标语言才采用。
+        - strict_lang=True：候选必须真的命中目标语言才采用（「到目标语言为止」）。
+          来源：原始名（original_language 命中）→ translations(iso_639_1 命中，按 region_order 排序)
+          → alternative_titles（按目标语言地区集合兜底）。
+        - strict_lang=False：宽松，与原「日语锁定名自愈」完全一致——
+          原始名（zh 保留 CN 原产判定）+ 按地区槽位取标题；zh/en 跳过假名候选（允许中文槽位里的英文），ja 要求含假名。
         - 找不到 → 返回 None（调用方保留原锁定名）。
         """
         target = _lang_code(target_lang) or "zh"
@@ -163,48 +165,83 @@ class TmdbFullIngestor:
         if not order:
             order = list(LANG_REGION_ORDER.get(target, []))
 
-        candidates = []
-
-        orig_title = tmdb_data.get("original_title") if media_type == "movie" else tmdb_data.get("original_name")
-        if orig_title and _lang_matches(tmdb_data.get("original_language"), target):
-            candidates.append(str(orig_title).strip())
-
-        # translations：语言命中 + 地区优先级排序
         translations = tmdb_data.get("translations", {}).get("translations", []) or []
-        lang_hits = []
+        orig_title = tmdb_data.get("original_title") if media_type == "movie" else tmdb_data.get("original_name")
+        orig_lang = _lang_code(tmdb_data.get("original_language"))
+
+        if strict_lang:
+            candidates = []
+            if orig_title and _lang_matches(orig_lang, target):
+                candidates.append(str(orig_title).strip())
+
+            # translations：语言命中 + 地区优先级排序
+            lang_hits = []
+            for tr in translations:
+                if not _lang_matches(tr.get("iso_639_1"), target):
+                    continue
+                d = tr.get("data", {}) or {}
+                t = d.get("title") or d.get("name")
+                if not t:
+                    continue
+                region = str(tr.get("iso_3166_1") or "").strip().upper()
+                pos = order.index(region) if region in order else len(order)
+                lang_hits.append((pos, str(t).strip(), region))
+            lang_hits.sort(key=lambda x: (x[0], x[1]))
+            candidates.extend(t for _, t, _ in lang_hits)
+
+            # 兜底：alternative_titles 无语言字段，按目标语言的地区集合过滤
+            alt_regions = set(order)
+            if target == "zh":
+                alt_regions |= {"MY"}
+            alt_list = tmdb_data.get("alternative_titles", {}).get("titles") \
+                or tmdb_data.get("alternative_titles", {}).get("results") or []
+            for a in alt_list:
+                t = a.get("title") or a.get("name")
+                if not t:
+                    continue
+                region = str(a.get("iso_3166_1") or "").strip().upper()
+                if region and region not in alt_regions:
+                    continue
+                candidates.append(str(t).strip())
+
+            for c in candidates:
+                s = str(c).strip()
+                if s and detect_title_lang(s) == target:
+                    return s
+            return None
+
+        # 宽松：与原「日语锁定名自愈」一致——原始名 + 按地区槽位取标题（不按语言过滤）
+        title_dict: Dict[str, str] = {}
         for tr in translations:
-            if not _lang_matches(tr.get("iso_639_1"), target):
-                continue
+            iso = tr.get("iso_3166_1")
             d = tr.get("data", {}) or {}
             t = d.get("title") or d.get("name")
-            if not t:
-                continue
-            region = str(tr.get("iso_3166_1") or "").strip().upper()
-            pos = order.index(region) if region in order else len(order)
-            lang_hits.append((pos, str(t).strip(), region))
-        lang_hits.sort(key=lambda x: (x[0], x[1]))
-        candidates.extend(t for _, t, _ in lang_hits)
+            if t and iso and iso not in title_dict:
+                title_dict[str(iso)] = str(t).strip()
 
-        # 兜底：alternative_titles 无语言字段，按目标语言的地区集合过滤
-        alt_regions = set(order)
-        if target == "zh":
-            alt_regions |= {"MY"}
-        alt_list = tmdb_data.get("alternative_titles", {}).get("titles") \
-            or tmdb_data.get("alternative_titles", {}).get("results") or []
-        for a in alt_list:
-            t = a.get("title") or a.get("name")
-            if not t:
-                continue
-            region = str(a.get("iso_3166_1") or "").strip().upper()
-            if region and region not in alt_regions:
-                continue
-            candidates.append(str(t).strip())
+        candidates = []
+        if orig_title and _lang_matches(orig_lang, target):
+            if target != "zh":
+                candidates.append(str(orig_title).strip())
+            else:
+                _tcfg = (ConfigManager.get_tmdb_full_config() or {}).get("title", {}) or {}
+                prefer_orig = _tcfg.get("prefer_original_when_cn_zh", True)
+                countries = tmdb_data.get("origin_country") \
+                    or [c.get("iso_3166_1") for c in tmdb_data.get("production_countries", []) or []]
+                if prefer_orig and "CN" in (countries or []):
+                    candidates.append(str(orig_title).strip())
+        for reg in order:
+            if title_dict.get(reg):
+                candidates.append(title_dict[reg])
 
         for c in candidates:
             s = str(c).strip()
             if not s:
                 continue
-            if detect_title_lang(s) == target:
+            if target == "ja":
+                if has_japanese_kana(s):
+                    return s
+            elif not has_japanese_kana(s):
                 return s
         return None
 
@@ -238,6 +275,7 @@ class TmdbFullIngestor:
         heal_target = _lang_code(heal_cfg.get("target_lang")) or "zh"
         heal_trigger = _lang_code(heal_cfg.get("trigger")) or "ja"   # ja=仅日语 | non_target=任何非目标语言
         heal_region_order = heal_cfg.get("region_order") or None
+        heal_strict = bool(heal_cfg.get("strict_lang", False))
         simp_cfg = _cfg.get("simplified", {}) or {}
         simp_on = bool(simp_cfg.get("enabled"))
         simp_mode = simp_cfg.get("mode") or "t2s"
@@ -331,7 +369,8 @@ class TmdbFullIngestor:
                         )
                         if need_heal:
                             healed = TmdbFullIngestor.pick_preferred_title_by_lang(
-                                tmdb_data, media_type, target_lang=heal_target, region_order=heal_region_order
+                                tmdb_data, media_type, target_lang=heal_target, region_order=heal_region_order,
+                                strict_lang=heal_strict
                             )
                             if healed and healed != locked:
                                 final_locked = healed
@@ -356,7 +395,8 @@ class TmdbFullIngestor:
                         )
                         if need_prefer:
                             preferred = TmdbFullIngestor.pick_preferred_title_by_lang(
-                                tmdb_data, media_type, target_lang=heal_target, region_order=heal_region_order
+                                tmdb_data, media_type, target_lang=heal_target, region_order=heal_region_order,
+                                strict_lang=heal_strict
                             )
                             if preferred and preferred != initial_locked:
                                 initial_locked = preferred

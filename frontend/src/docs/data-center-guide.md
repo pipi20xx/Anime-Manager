@@ -242,7 +242,7 @@ CREATE INDEX ON metadata.media_title_index (media_type);
 - **以上顺序与开关均可在「系统设置 → TMDB 完整数据」自定义**：请求语言/附加字段/超时、标题与简介的地区顺序、兜底（默认/原始）、CN原产原语用原始名、入库即锁定、锁定名语言自愈（目标语言/触发条件/地区顺序）。默认值与下述行为一致
 - **华语优先**：标题/简介按 简中(CN) > 新加坡(SG) > 香港(HK) > 台湾(TW) > 默认 > 原始 的优先级挑选；原产地为中国大陆且原始语言为中文时直接用原始名称（通常是简体中文）。多地区标题/简介来自 append 的 `translations`（与请求语言无关，强制保留）
 - **永久名称锁定**：库中已有 `custom_title` 则继承不覆盖；没有则以本次标题固化。`is_custom` 默认开启锁定
-- **锁定名语言自愈**：按「目标语言 `target_lang`（zh/en/ja）+ 触发条件 `trigger`」重选标题。默认 `target_lang=zh`、`trigger=ja`（仅锁定名为日语才自愈），与早期「日语锁定名自愈」行为一致：按 简中(CN) > 新加坡(SG) > 香港(HK) > 台湾(TW) 取第一个中文标题（原始语言为中文时优先用原始名），取不到则保留原名。改为 `trigger=non_target` 后，锁定名不是目标语言就自愈（"直到目标语言为止"）。目标语言 en 时按 US > GB > AU > CA > NZ，ja 时按 JP。候选必须真的命中目标语言才采用。可选「追剧入库时自动自愈」（默认关闭）：识别到已有档案且锁定名不是目标语言时，按冷却时间自动重新抓取 TMDB 尝试修复
+- **锁定名语言自愈**：按「目标语言 `target_lang`（zh/en/ja）+ 触发条件 `trigger`」重选标题。默认 `target_lang=zh`、`trigger=ja`（仅锁定名为日语才自愈）、`strict_lang=false`（宽松：候选不含假名即可采用，允许中文地区槽位里的英文，与早期「日语锁定名自愈」行为一致）。开启 `strict_lang` 后候选必须真的命中目标语言才采用（"直到目标语言为止"）。目标语言 en 时按 US > GB > AU > CA > NZ，ja 时按 JP。可选「追剧入库时自动自愈」（默认关闭）：识别到已有档案且锁定名不是目标语言时，按冷却时间自动重新抓取 TMDB 尝试修复
 - **索引表重建**：`media_title_index` 按该 ID 先清空再批量插入，标题按来源分级 primary（主标题）/ original（原名）/ translation（翻译）/ alias（别名）
 - **参考表维护**：`ref_genres` / `ref_companies` / `ref_keywords` 以 ON CONFLICT DO UPDATE 批量 Upsert
 

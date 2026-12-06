@@ -61,6 +61,9 @@ class ConfigManager:
                 "trigger": "ja",
                 # 目标语言的候选地区优先级（目标为 zh 时默认 CN→SG→HK→TW；en/ja 有内置默认，前端切换时回填）
                 "region_order": ["CN", "SG", "HK", "TW"],
+                # 严格匹配目标语言：true=候选必须真的命中目标语言才采用；false=宽松（与原行为一致，
+                # 目标 zh/en 时只要候选不含假名就采用，即允许中文地区槽位里的英文标题）
+                "strict_lang": False,
                 # 追剧识别时自动自愈：识别到已有档案且按目标语言判定需要自愈时，自动重新抓取 TMDB 尝试修复（默认关闭）
                 "auto_on_ingest": False,
                 # 同一条记录两次自动自愈尝试的最小间隔（小时），防止同一批文件重复请求 TMDB
