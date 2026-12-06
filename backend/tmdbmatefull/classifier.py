@@ -13,7 +13,7 @@ class TmdbFullClassifier:
     def empty_features() -> Dict[str, Any]:
         """空特征模板：档案缺失/未命中时使用，保证 _check_rule_match 键齐全、按不匹配处理。"""
         return {
-            "title": "", "genres": set(), "companies": set(), "keywords": set(),
+            "title": "", "titles": [], "genres": set(), "companies": set(), "keywords": set(),
             "lang": None, "countries": set(), "year": "",
         }
 
@@ -44,8 +44,20 @@ class TmdbFullClassifier:
                 if data.get(k): return data[k]
             return None
 
+        # 名称匹配候选：锁定名 → 官方标题 → 原始标题 → name（任一子串命中即可）
+        def _get_titles():
+            out: List[str] = []
+            for k in ["custom_title", "title", "original_title", "name"]:
+                v = data.get(k)
+                if v and str(v).strip():
+                    s = str(v).strip()
+                    if s not in out:
+                        out.append(s)
+            return out
+
         meta_feat = {
-            "title": str(_get_field(["custom_title", "title", "name"]) or ""),
+            "title": str(_get_field(["custom_title", "title", "original_title", "name"]) or ""),
+            "titles": _get_titles(),
             "genres": _to_set(_get_field(["genre_ids", "genres"])),
             "companies": _to_set(_get_field(["company_ids", "production_companies"])),
             "keywords": _to_set(_get_field(["keyword_ids", "keywords"])),
@@ -127,9 +139,14 @@ class TmdbFullClassifier:
                 return False
 
         # [NEW] 标题/名称匹配 (支持多个关键词，逗号分隔，命中任意一个即可)
+        # 候选标题：锁定名(custom_title) → 官方标题(title) → 原始标题(original_title) → name，任一子串命中即算匹配
         if criteria.get("title"):
             keywords = [k.strip() for k in criteria["title"].replace("，", ",").split(",") if k.strip()]
-            if not any(k.lower() in meta["title"].lower() for k in keywords):
+            candidates = meta.get("titles")
+            if not candidates:
+                candidates = [meta.get("title") or ""]
+            lows = [str(c).lower() for c in candidates if c]
+            if not any(k.lower() in c for k in keywords for c in lows):
                 return False
 
         return True

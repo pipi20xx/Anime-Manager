@@ -208,7 +208,7 @@ CREATE INDEX ON metadata.media_title_index (media_type);
 | `origin_country` | 原始国家 | 国家/地区 | 集合交集；作品国家集合同时含代码（JP、CN）与 `full_data` 里的中文国家名（日本），两种写法都可作为条件值 |
 | `original_language` | 原始语言 | 原始语言代码 | **精确匹配**（如 ja、en），多值逗号分隔命中任一 |
 | `year` | 年份/范围 | 开播/上映年份 | 单值（`2024`）须精确相等；区间（`2020-2024`）按闭区间包含判断 |
-| `title` | 名称匹配 | 档案标题 | 多个关键词逗号分隔，**任一关键词以子串形式**出现在标题中即命中（忽略大小写）。标题取值优先级：`custom_title` > `title` > `name` |
+| `title` | 名称匹配 | 档案标题 | 多个关键词逗号分隔，**任一关键词以子串形式**出现在候选标题中即命中（忽略大小写）。候选标题：`custom_title`（锁定名）> `title`（官方标题）> `original_title`（原始标题），三者任一命中即可 |
 
 **智能字段提取：**
 - 自动兼容新旧字段名 (如 `genre_ids` vs `genres`)

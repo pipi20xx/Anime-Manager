@@ -12,8 +12,8 @@
  * 匹配口径（与后端 ARCHIVE_CONDITION_KEYS / TmdbFullClassifier._check_rule_match 一致）：
  * - 流派/公司/关键词/国家：逗号分隔多值，集合交集（任一命中）
  * - 语言：精确多值（任一命中）
- * - 名称匹配：作品标题子串，取值顺序 custom_title（锁定名，优先）→ title（官方标题）；
- *             不含 original_title（原始标题）/ 别名 / 简介；忽略大小写，多词逗号任一命中
+ * - 名称匹配：作品标题子串，候选顺序 custom_title（锁定名）→ title（官方标题）→ original_title（原始标题），
+ *             三者任一命中即可（忽略大小写，多词逗号任一命中）；不含别名 / 简介
  * - 年份/范围：如 2024 或 2020-2025（闭区间）
  * modelValue 为逗号分隔字符串字典，键同后端 ARCHIVE_CONDITION_KEYS / 分类规则 criteria。
  */
@@ -248,12 +248,12 @@ async function remoteSearch(type: 'genre' | 'company' | 'keyword', query: string
   <v-text-field
     v-model="criteriaTitle"
     label="名称匹配"
-    placeholder="匹配作品名称关键词（锁定名优先）"
+    placeholder="匹配作品名称关键词（锁定名/官方标题/原始标题）"
     variant="outlined"
     density="compact"
     class="mb-3"
     persistent-hint
-    hint="匹配顺序：锁定名（custom_title，优先）→ 官方标题（title）；多个关键词用逗号分隔，任一命中（忽略大小写）"
+    hint="候选顺序：锁定名（custom_title）→ 官方标题（title）→ 原始标题（original_title）；三者任一命中，多个关键词用逗号分隔（忽略大小写）"
   />
   <v-text-field v-model="criteriaYear" label="年份/范围" placeholder="2024 或 2020-2025" variant="outlined" density="compact" class="mb-1" />
 </template>

@@ -48,7 +48,7 @@ class TmdbFullBrowser:
 
         筛选口径与「二级分类规则 / 添加屏蔽条目-档案条件」完全一致
         （见 TmdbFullClassifier._check_rule_match）：流派/公司/关键词/国家 为集合交集，
-        语言为精确多值，年份为单值/区间，名称为多关键词子串任一命中。
+        语言为精确多值，年份为单值/区间，名称为多关键词子串任一命中（锁定名/官方标题/原始标题任一）。
         """
         try:
             async with await TmdbFullDB.get_session() as session:
@@ -117,12 +117,13 @@ class TmdbFullBrowser:
                     if l_vals:
                         stmt = stmt.where(TmdbDeepMeta.original_language.in_(l_vals))
 
-                # 名称：多关键词逗号分隔，任一子串命中（字符大小写不敏感），标题取固定名优先
+                # 名称：多关键词逗号分隔，任一子串命中（字符大小写不敏感）；
+                # 候选标题：锁定名(custom_title) → 官方标题(title) → 原始标题(original_title)
                 if title:
                     kws = [k.strip() for k in str(title).replace("，", ",").split(",") if k.strip()]
                     if kws:
-                        t_expr = func.coalesce(TmdbDeepMeta.custom_title, TmdbDeepMeta.title)
-                        stmt = stmt.where(or_(*[t_expr.ilike(f"%{k}%") for k in kws]))
+                        title_cols = [TmdbDeepMeta.custom_title, TmdbDeepMeta.title, TmdbDeepMeta.original_title]
+                        stmt = stmt.where(or_(*[c.ilike(f"%{k}%") for k in kws for c in title_cols]))
 
                 if year_from is not None:
                     stmt = stmt.where(col(TmdbDeepMeta.first_air_date) >= str(year_from))
