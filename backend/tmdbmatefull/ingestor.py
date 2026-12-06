@@ -262,7 +262,8 @@ class TmdbFullIngestor:
                         healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
                         if healed and not has_japanese_kana(healed):
                             final_locked = healed
-                    stored = conv_locked(final_locked)
+                    # 日语为主（含假名）时不做繁简转换，避免日文汉字被误改
+                    stored = final_locked if has_japanese_kana(final_locked) else conv_locked(final_locked)
                     heal_changed = final_locked != locked
                     conv_changed = stored != final_locked
                     if heal_changed or conv_changed:
@@ -278,7 +279,8 @@ class TmdbFullIngestor:
                         healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
                         if healed and (has_japanese_kana(initial_locked) or not initial_locked):
                             initial_locked = healed
-                    stored = conv_locked(initial_locked)
+                    # 日语为主（含假名）时不做繁简转换，避免日文汉字被误改
+                    stored = initial_locked if has_japanese_kana(initial_locked) else conv_locked(initial_locked)
                     if stored != initial_locked:
                         logger.info(f"[繁简转换] {media_type}/{tmdb_id}: {initial_locked!r} -> {stored!r}")
                     deep_meta.custom_title = stored
