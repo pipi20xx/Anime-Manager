@@ -279,39 +279,112 @@ async def stop_watcher() -> None:
 # CRUD
 # ---------------------------------------------------------------------------
 
+def _rule_conds(status: Optional[str] = None, q: str = "",
+                origin: Optional[str] = None, kind: Optional[str] = None) -> List[Any]:
+    """规则库列表 / 计数共用的过滤条件。"""
+    from sqlalchemy import or_
+
+    from models import SeasonSplitRule
+
+    conds: List[Any] = []
+    if status:
+        conds.append(SeasonSplitRule.status == status)
+    if kind == "absolute":
+        # 连番号折算：只写渲染词、不写剧集组的那一类（reference 固定为 tmdb）
+        conds.append(SeasonSplitRule.reference == "tmdb")
+    elif kind == "split":
+        conds.append(or_(SeasonSplitRule.reference.is_(None),
+                         SeasonSplitRule.reference != "tmdb"))
+    if origin:
+        if origin == LEGACY_ORIGIN:
+            conds.append(SeasonSplitRule.origin.is_(None))
+        else:
+            conds.append(SeasonSplitRule.origin == origin)
+    if q:
+        keyword = f"%{q}%"
+        cond = SeasonSplitRule.title.ilike(keyword)
+        if q.isdigit():
+            cond = or_(cond, SeasonSplitRule.tmdb_id == int(q))
+        conds.append(cond)
+    return conds
+
+
 async def list_rules(status: Optional[str] = None, q: str = "",
                      origin: Optional[str] = None,
                      kind: Optional[str] = None) -> List[dict]:
-    from sqlalchemy import or_, select
+    from sqlalchemy import select
 
     from database import db
     from models import SeasonSplitRule
 
     stmt = select(SeasonSplitRule)
-    if status:
-        stmt = stmt.where(SeasonSplitRule.status == status)
-    if kind == "absolute":
-        # 连番号折算：只写渲染词、不写剧集组的那一类（reference 固定为 tmdb）
-        stmt = stmt.where(SeasonSplitRule.reference == "tmdb")
-    elif kind == "split":
-        stmt = stmt.where(or_(SeasonSplitRule.reference.is_(None),
-                              SeasonSplitRule.reference != "tmdb"))
-    if origin:
-        if origin == LEGACY_ORIGIN:
-            stmt = stmt.where(SeasonSplitRule.origin.is_(None))
-        else:
-            stmt = stmt.where(SeasonSplitRule.origin == origin)
-    if q:
-        keyword = f"%{q}%"
-        cond = or_(SeasonSplitRule.title.ilike(keyword))
-        if q.isdigit():
-            cond = or_(cond, SeasonSplitRule.tmdb_id == int(q))
-        stmt = stmt.where(cond)
+    conds = _rule_conds(status, q, origin, kind)
+    if conds:
+        stmt = stmt.where(*conds)
     stmt = stmt.order_by(SeasonSplitRule.updated_at.desc())
     async with db.session_scope(force_new=True):
         result = await db.session.execute(stmt)
         records = list(result.scalars().all())
     return [_to_dict(r) for r in records]
+
+
+async def list_rules_brief(status: Optional[str] = None, q: str = "",
+                           origin: Optional[str] = None, kind: Optional[str] = None,
+                           page: int = 1, page_size: int = 20) -> tuple:
+    """规则库列表页的轻量分页查询（与数据中心元数据资产同款 page/page_size）。
+
+    列表卡片只需要概要字段，刻意不选 mapping_json / group_json / render_words 等
+    大 JSONB 列：数据量上来后全量序列化会明显拖慢首屏。
+    """
+    from sqlalchemy import func, select
+
+    from database import db
+    from models import SeasonSplitRule
+
+    page = max(int(page or 1), 1)
+    page_size = max(int(page_size or 20), 1)
+    conds = _rule_conds(status, q, origin, kind)
+    async with db.session_scope(force_new=True):
+        total_stmt = select(func.count()).select_from(SeasonSplitRule)
+        if conds:
+            total_stmt = total_stmt.where(*conds)
+        total = (await db.session.execute(total_stmt)).scalar() or 0
+
+        stmt = select(
+            SeasonSplitRule.tmdb_id.label("tmdb_id"),
+            SeasonSplitRule.title.label("title"),
+            SeasonSplitRule.status.label("status"),
+            SeasonSplitRule.reference.label("reference"),
+            SeasonSplitRule.origin.label("origin"),
+            SeasonSplitRule.episode_total.label("episode_total"),
+            SeasonSplitRule.groups_json.label("groups_json"),
+            SeasonSplitRule.created_at.label("created_at"),
+            SeasonSplitRule.updated_at.label("updated_at"),
+        )
+        if conds:
+            stmt = stmt.where(*conds)
+        stmt = stmt.order_by(
+            SeasonSplitRule.updated_at.desc(),
+            SeasonSplitRule.tmdb_id.asc(),
+        ).limit(page_size).offset((page - 1) * page_size)
+        result = await db.session.execute(stmt)
+        rows = list(result.all())
+
+    items: List[dict] = []
+    for r in rows:
+        groups = r.groups_json or []
+        items.append({
+            "tmdb_id": int(r.tmdb_id),
+            "title": r.title or "",
+            "status": r.status or "draft",
+            "reference": r.reference or "",
+            "origin": r.origin or "",
+            "episode_total": int(r.episode_total or 0),
+            "group_count": len(groups) if isinstance(groups, list) else 0,
+            "created_at": r.created_at.isoformat(sep=" ", timespec="seconds") if r.created_at else None,
+            "updated_at": r.updated_at.isoformat(sep=" ", timespec="seconds") if r.updated_at else None,
+        })
+    return items, int(total)
 
 
 async def get_rule(tmdb_id: int) -> Optional[dict]:
@@ -419,22 +492,42 @@ def _blacklist_row(record) -> Dict[str, Any]:
     }
 
 
-async def list_blacklist() -> List[dict]:
-    """整份名单，按入榜时间排（页面展示顺序稳定）。"""
-    from sqlalchemy import select
+async def list_blacklist(page: Optional[int] = None, page_size: int = 20,
+                         tmdb_ids: Optional[List[int]] = None) -> tuple:
+    """整份名单（默认）或分页切片，按入榜时间排（页面展示顺序稳定）。
+
+    与元数据资产同款：传 page 时按 page/page_size 分页；不传 page 返回全量。
+    `tmdb_ids` 用于按 ID 过滤（黑名单页搜索：数字 ID 精确匹配 / 名称反查后的候选 ID）。
+    返回 `(rows, total)`。
+    """
+    from sqlalchemy import func, select
 
     from database import db
     from models import SeasonSplitBlacklist
 
+    conds = []
+    if tmdb_ids is not None:
+        conds.append(SeasonSplitBlacklist.tmdb_id.in_(tmdb_ids))
+
     async with db.session_scope(force_new=True):
-        result = await db.session.execute(
-            select(SeasonSplitBlacklist).order_by(
-                SeasonSplitBlacklist.created_at.asc(),
-                SeasonSplitBlacklist.tmdb_id.asc(),
-            )
+        total_stmt = select(func.count()).select_from(SeasonSplitBlacklist)
+        if conds:
+            total_stmt = total_stmt.where(*conds)
+        total = (await db.session.execute(total_stmt)).scalar() or 0
+
+        stmt = select(SeasonSplitBlacklist)
+        if conds:
+            stmt = stmt.where(*conds)
+        stmt = stmt.order_by(
+            SeasonSplitBlacklist.created_at.asc(),
+            SeasonSplitBlacklist.tmdb_id.asc(),
         )
+        if page is not None:
+            page_size = max(int(page_size or 20), 1)
+            stmt = stmt.limit(page_size).offset((max(int(page or 1), 1) - 1) * page_size)
+        result = await db.session.execute(stmt)
         records = list(result.scalars().all())
-    return [_blacklist_row(r) for r in records]
+    return [_blacklist_row(r) for r in records], int(total)
 
 
 async def get_blacklist_entry(tmdb_id: int) -> Optional[dict]:

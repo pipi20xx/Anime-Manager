@@ -61,13 +61,21 @@ export interface CompileResult {
   episode_total: number
 }
 
-export interface SplitRule {
+export interface SplitRuleBrief {
   tmdb_id: number
   title: string
   status: 'draft' | 'active' | 'disabled'
   reference: string
   /** 创建来源：manual（工作台手动）/ sytmdb（一键导入）/ auto（识别时自动生成）/ ''（升级前的老数据，未知） */
   origin?: string | null
+  /** 列表概要：分组数量（完整规则才有 groups 数组） */
+  group_count?: number
+  episode_total: number
+  created_at?: string
+  updated_at?: string
+}
+
+export interface SplitRule extends SplitRuleBrief {
   groups: SplitGroup[]
   overrides: Record<string, unknown>
   excluded: Array<{ s: number; e: number } | [number, number]>
@@ -78,9 +86,6 @@ export interface SplitRule {
   tmdb_hash: string
   /** 保存时的季表指纹 `1:12,2:12`，识别时用它判断自动规则要不要重排（老规则可能为空） */
   structure_fp?: string
-  episode_total: number
-  created_at?: string
-  updated_at?: string
   /** 保存这条规则时是否顺手把它从分季黑名单里移了出来（手动条目也会移） */
   blacklist_released?: boolean
 }
@@ -248,8 +253,22 @@ export interface BlacklistRecheckResult {
 }
 
 export const seasonSplitApi = {
-  listRules: (params?: { status?: string; q?: string; origin?: string; kind?: string }) =>
-    api.get<{ items: SplitRule[]; cache: SeasonSplitSettings['cache'] }>('/api/season-split/rules', { params }),
+  listRules: (params?: {
+    status?: string
+    q?: string
+    origin?: string
+    kind?: string
+    brief?: boolean
+    page?: number
+    page_size?: number
+  }) =>
+    api.get<{
+      items: SplitRuleBrief[]
+      total: number
+      page: number
+      page_size: number
+      cache: SeasonSplitSettings['cache']
+    }>('/api/season-split/rules', { params }),
 
   getRule: (tmdbId: number) => api.get<SplitRule>(`/api/season-split/rules/${tmdbId}`),
 
@@ -292,7 +311,11 @@ export const seasonSplitApi = {
   updateSettings: (payload: Record<string, unknown>) =>
     api.put<SeasonSplitSettings>('/api/season-split/settings', payload),
 
-  blacklistMeta: () => api.get<{ items: BlacklistItem[] }>('/api/season-split/blacklist/meta'),
+  blacklistMeta: (params?: { page?: number; page_size?: number; q?: string }) =>
+    api.get<{ items: BlacklistItem[]; total: number; page: number; page_size: number }>(
+      '/api/season-split/blacklist/meta',
+      { params },
+    ),
 
   /** 手动加入黑名单（永久条目，不会被自动解除） */
   addBlacklist: (tmdbId: number) =>

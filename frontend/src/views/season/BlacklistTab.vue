@@ -5,25 +5,77 @@
  * 名称 / 年份来自项目内永久缓存与数据中心的元数据资产（MetaCacheManager），
  * 不联网。卡片式展示，方便查看与移除。刻意不渲染海报——黑名单只是维护 ID，
  * 拉图没有信息价值，只会白白多出图片请求。
+ *
+ * 列表用「后端 page/page_size 分页 + 前端 IntersectionObserver 触底加载」，
+ * 与数据中心「元数据资产」同一套做法。
  */
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { useSeasonSplitStore } from '@/stores'
 
 defineOptions({ name: 'BlacklistTab' })
 
 const store = useSeasonSplitStore()
 
+// 无限滚动哨兵
+const blacklistSentinelRef = ref<HTMLElement | null>(null)
+let blacklistObserver: IntersectionObserver | null = null
+
+function cleanupBlacklistObserver() {
+  if (blacklistObserver) {
+    blacklistObserver.disconnect()
+    blacklistObserver = null
+  }
+}
+
+function setupBlacklistObserver() {
+  cleanupBlacklistObserver()
+  nextTick(() => {
+    const el = blacklistSentinelRef.value
+    if (!el) return
+    blacklistObserver = new IntersectionObserver((entries) => {
+      if (
+        entries[0].isIntersecting
+        && !store.blacklistLoading
+        && !store.blacklistLoadingMore
+        && store.blacklistHasMore
+      ) {
+        store.loadMoreBlacklist()
+      }
+    }, { rootMargin: '300px' })
+    blacklistObserver.observe(el)
+  })
+}
+
+watch(() => store.blacklistItems.length, () => {
+  if (store.blacklistHasMore) setupBlacklistObserver()
+})
+
 onMounted(() => {
   store.loadBlacklistMeta()
+  setupBlacklistObserver()
 })
+
+onUnmounted(cleanupBlacklistObserver)
 </script>
 
 <template>
   <div>
     <div class="d-flex ga-2 mb-4 flex-wrap align-center">
       <span class="section-title">番剧黑名单</span>
-      <v-chip size="small" variant="tonal" color="grey" label>{{ store.blacklistItems.length }} 个</v-chip>
+      <v-chip size="small" variant="tonal" color="grey" label>{{ store.blacklistTotal }} 个</v-chip>
       <v-spacer />
+      <v-text-field
+        v-model="store.blacklistSearch"
+        label="搜索番名或 TMDB ID"
+        density="compact"
+        variant="outlined"
+        prepend-inner-icon="mdi-magnify"
+        clearable
+        hide-details
+        style="min-width: 200px; max-width: 260px"
+        @keyup.enter="store.loadBlacklistMeta"
+        @click:clear="store.blacklistSearch = ''; store.loadBlacklistMeta()"
+      />
       <v-text-field
         v-model="store.blacklistInput"
         label="添加 TMDB ID"
@@ -153,5 +205,15 @@ onMounted(() => {
         </div>
       </div>
     </v-card>
+
+    <!-- 无限滚动哨兵 -->
+    <div ref="blacklistSentinelRef" style="min-height: 1px">
+      <div v-if="store.blacklistLoadingMore" class="text-center pa-4">
+        <v-progress-circular indeterminate size="24" class="mr-2" />加载中...
+      </div>
+      <div v-else-if="!store.blacklistHasMore && store.blacklistItems.length" class="text-center pa-4 text-caption text-medium-emphasis">
+        已全部加载（共 {{ store.blacklistTotal }} 个）
+      </div>
+    </div>
   </div>
 </template>

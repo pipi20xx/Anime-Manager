@@ -40,6 +40,32 @@ class MetaCacheManager:
     """
 
     @staticmethod
+    def _normalize(deep) -> Dict[str, Any]:
+        """把一条 TmdbDeepMeta 归一成 get()/get_many() 共用的返回结构。"""
+        result = deep.model_dump()
+        result["id"] = deep.tmdb_id
+
+        # [CORE] 日期与年份标准化逻辑
+        # 统一将数据库的 first_air_date 映射为识别引擎通用的 release_date
+        if deep.first_air_date:
+            result["release_date"] = deep.first_air_date
+            # 自动提取年份
+            if not result.get("year"):
+                result["year"] = str(deep.first_air_date)[:4]
+
+        # [CORE] 永久名称逻辑：如果设置了固定名，则覆盖官方名
+        if deep.custom_title:
+            result["title"] = deep.custom_title
+            result["is_custom"] = True
+
+        # 合并全量原始数据 (用于补全海报等)
+        if deep.full_data:
+            for k, v in deep.full_data.items():
+                if result.get(k) is None or result.get(k) == "":
+                    result[k] = v
+        return result
+
+    @staticmethod
     async def get(key: str) -> Optional[Dict[str, Any]]:
         if ":" not in key: return None
         m_type, m_id = key.split(":", 1)
@@ -50,29 +76,40 @@ class MetaCacheManager:
             stmt = select(TmdbDeepMeta).where(TmdbDeepMeta.tmdb_id == m_id, TmdbDeepMeta.media_type == m_type)
             deep = await db.first(TmdbDeepMeta, stmt)
             if not deep: return None
-            
-            result = deep.model_dump()
-            result["id"] = deep.tmdb_id
-            
-            # [CORE] 日期与年份标准化逻辑
-            # 统一将数据库的 first_air_date 映射为识别引擎通用的 release_date
-            if deep.first_air_date:
-                result["release_date"] = deep.first_air_date
-                # 自动提取年份
-                if not result.get("year"):
-                    result["year"] = str(deep.first_air_date)[:4]
-            
-            # [CORE] 永久名称逻辑：如果设置了固定名，则覆盖官方名
-            if deep.custom_title:
-                result["title"] = deep.custom_title
-                result["is_custom"] = True
-            
-            # 合并全量原始数据 (用于补全海报等)
-            if deep.full_data:
-                for k, v in deep.full_data.items():
-                    if result.get(k) is None or result.get(k) == "":
-                        result[k] = v
-            return result
+            return MetaCacheManager._normalize(deep)
+
+    @staticmethod
+    async def get_many(keys: List[str]) -> Dict[str, Optional[Dict[str, Any]]]:
+        """批量读取元数据（番剧分季黑名单页用，避免逐条 get 的 N+1 查询）。
+
+        keys 形如 `tv:123` / `movie:123`；按媒体类型分组后各打一条 IN 查询，
+        命中的行用与 get() 完全相同的归一化逻辑返回。
+        """
+        out: Dict[str, Optional[Dict[str, Any]]] = {key: None for key in keys}
+        by_type: Dict[str, List[str]] = {}
+        for key in keys:
+            if ":" not in key:
+                continue
+            m_type, m_id = key.split(":", 1)
+            m_type = m_type.lower()
+            if m_type not in ("tv", "movie"):
+                continue
+            by_type.setdefault(m_type, []).append(str(m_id))
+
+        if not by_type:
+            return out
+
+        async with db.session_scope():
+            for m_type, ids in by_type.items():
+                unique_ids = list(dict.fromkeys(ids))
+                stmt = select(TmdbDeepMeta).where(
+                    TmdbDeepMeta.media_type == m_type,
+                    TmdbDeepMeta.tmdb_id.in_(unique_ids),
+                )
+                result = await db.session.execute(stmt)
+                for deep in result.scalars().all():
+                    out[f"{m_type}:{deep.tmdb_id}"] = MetaCacheManager._normalize(deep)
+        return out
 
     @staticmethod
     async def update(key: str, info: Dict[str, Any]):

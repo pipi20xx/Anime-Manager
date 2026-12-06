@@ -86,13 +86,27 @@ class SettingsRequest(BaseModel):
 
 @router.get("/rules", summary="分季规则列表")
 async def list_rules(status: Optional[str] = None, q: str = "", origin: Optional[str] = None,
-                     kind: Optional[str] = None):
+                     kind: Optional[str] = None, brief: bool = False,
+                     page: int = 1, page_size: int = 20):
     """`origin` 过滤：manual / sytmdb / auto / legacy（历史未知，升级前没有来源列的老数据）。
 
     `kind` 过滤：split（分季拆分）/ absolute（连番号折算，只写渲染词、不写剧集组）。
+
+    列表页传 `brief=true` 时只返回卡片需要的概要字段（不拉 mapping / group_json /
+    render_words 等大 JSONB），并按 `page` / `page_size` 分页，与数据中心元数据资产同款。
     """
+    if brief:
+        items, total = await store.list_rules_brief(
+            status=status, q=q, origin=origin, kind=kind, page=page, page_size=page_size,
+        )
+    else:
+        items = await store.list_rules(status=status, q=q, origin=origin, kind=kind)
+        total = len(items)
     return {
-        "items": await store.list_rules(status=status, q=q, origin=origin, kind=kind),
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
         "cache": store.cache_stats(),
     }
 
@@ -221,8 +235,8 @@ async def update_settings(req: SettingsRequest):
 
 
 @router.get("/blacklist/meta", summary="黑名单条目元数据（永久缓存 / 数据中心）")
-async def blacklist_meta():
-    return await service.blacklist_meta()
+async def blacklist_meta(page: int = 1, page_size: int = 20, q: str = ""):
+    return await service.blacklist_meta(page=page, page_size=page_size, q=q)
 
 
 @router.post("/blacklist", summary="手动加入黑名单（永久条目，不会被自动解除）")

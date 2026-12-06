@@ -17,6 +17,7 @@ import {
   type SplitEpisode,
   type SplitGroup,
   type SplitRule,
+  type SplitRuleBrief,
   type SytmdbCandidate,
   type SytmdbImportResult,
 } from '@/api/seasonSplit'
@@ -147,21 +148,56 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
   }
 
   const blacklistInput = ref('')
+  const blacklistSearch = ref('')
   const blacklistItems = ref<BlacklistItem[]>([])
   const blacklistLoading = ref(false)
+  const blacklistLoadingMore = ref(false)
+  const blacklistTotal = ref(0)
+  const blacklistHasMore = ref(true)
+  const blacklistPage = ref(1)
+  const blacklistPageSize = 20
   /** 正在重新评估的 TMDB ID（按钮 loading / 防连点） */
   const blacklistRechecking = ref<number | null>(null)
+  /** 请求代数：过滤 / 刷新后，旧的分页请求结果直接丢弃 */
+  let blacklistReq = 0
 
-  async function loadBlacklistMeta() {
-    blacklistLoading.value = true
-    try {
-      const data = await seasonSplitApi.blacklistMeta()
-      blacklistItems.value = data.items
-    } catch (e: any) {
-      showError(`读取黑名单失败: ${e.message}`)
-    } finally {
-      blacklistLoading.value = false
+  async function loadBlacklistMeta(reset: unknown = true) {
+    // 与 loadRules 保持一致：非 false 一律按「重置到第一页」处理
+    const doReset = reset !== false
+    if (doReset) {
+      blacklistPage.value = 1
+      blacklistItems.value = []
+      blacklistHasMore.value = true
+    } else {
+      if (blacklistLoading.value || blacklistLoadingMore.value || !blacklistHasMore.value || !blacklistItems.value.length) return
     }
+    const req = ++blacklistReq
+    if (doReset) blacklistLoading.value = true
+    else blacklistLoadingMore.value = true
+    try {
+      const data = await seasonSplitApi.blacklistMeta({
+        page: blacklistPage.value,
+        page_size: blacklistPageSize,
+        q: blacklistSearch.value || undefined,
+      })
+      if (req !== blacklistReq) return
+      const items = data.items || []
+      blacklistItems.value = doReset ? items : [...blacklistItems.value, ...items]
+      blacklistTotal.value = data.total ?? items.length
+      blacklistHasMore.value = blacklistItems.value.length < blacklistTotal.value
+      blacklistPage.value++
+    } catch (e: any) {
+      if (req === blacklistReq) showError(`读取黑名单失败: ${e.message}`)
+    } finally {
+      if (req === blacklistReq) {
+        blacklistLoading.value = false
+        blacklistLoadingMore.value = false
+      }
+    }
+  }
+
+  function loadMoreBlacklist() {
+    loadBlacklistMeta(false)
   }
 
   async function recheckBlacklist(id: number) {
@@ -187,11 +223,11 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     try {
       // 走专用接口：只改服务器上的名单，不重发整份设置（否则会把手动加载之后
       // 自动加进来的条目一起覆盖掉）
-      const data = await seasonSplitApi.addBlacklist(id)
-      blacklistItems.value = data.items
+      await seasonSplitApi.addBlacklist(id)
       if (!settings.blacklist.includes(id)) settings.blacklist.push(id)
       blacklistInput.value = ''
       success(`已加入黑名单：TMDB ${id}（手动条目，不会被自动解除）`)
+      await loadBlacklistMeta()
     } catch (e: any) {
       showError(`加入黑名单失败: ${e.message}`)
     }
@@ -204,10 +240,10 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     })
     if (!ok) return
     try {
-      const data = await seasonSplitApi.removeBlacklist(id)
-      blacklistItems.value = data.items
+      await seasonSplitApi.removeBlacklist(id)
       settings.blacklist = settings.blacklist.filter((item) => item !== id)
       success(`已移出黑名单：TMDB ${id}`)
+      await loadBlacklistMeta()
     } catch (e: any) {
       showError(`移出黑名单失败: ${e.message}`)
     }
@@ -272,30 +308,64 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
   }
 
   // ---------------------------------------------------------------- 规则库
-  const rules = ref<SplitRule[]>([])
+  const rules = ref<SplitRuleBrief[]>([])
+  const rulesTotal = ref(0)
+  const rulesHasMore = ref(true)
+  const rulesLoadingMore = ref(false)
+  const rulesPage = ref(1)
+  const rulesPageSize = 20
   const ruleSearch = ref('')
   const ruleStatus = ref('')
   /** 来源过滤：'' 全部 / manual 手动 / sytmdb 导入 / auto 自动生成 / legacy 历史未知 */
   const ruleOrigin = ref('')
   /** 类型过滤：'' 全部 / split 分季拆分 / absolute 连番号折算（只写渲染词） */
   const ruleKind = ref('')
+  /** 请求代数：过滤条件变化 / 手动刷新后，旧的分页请求结果直接丢弃 */
+  let rulesReq = 0
 
-  async function loadRules() {
-    loading.value = true
+  async function loadRules(reset: unknown = true) {
+    // 模板事件会把 v-model 的新值（如 '' 表示「全部」）或 DOM 事件对象传进来，
+    // 统一按「非 false 即重置」处理
+    const doReset = reset !== false
+    if (doReset) {
+      rulesPage.value = 1
+      rules.value = []
+      rulesHasMore.value = true
+    } else {
+      if (loading.value || rulesLoadingMore.value || !rulesHasMore.value || !rules.value.length) return
+    }
+    const req = ++rulesReq
+    if (doReset) loading.value = true
+    else rulesLoadingMore.value = true
     try {
       const data = await seasonSplitApi.listRules({
         status: ruleStatus.value || undefined,
         q: ruleSearch.value || undefined,
         origin: ruleOrigin.value || undefined,
         kind: ruleKind.value || undefined,
+        brief: true,
+        page: rulesPage.value,
+        page_size: rulesPageSize,
       })
-      rules.value = data.items || []
+      if (req !== rulesReq) return
+      const items = data.items || []
+      rules.value = doReset ? items : [...rules.value, ...items]
+      rulesTotal.value = data.total ?? items.length
+      rulesHasMore.value = rules.value.length < rulesTotal.value
+      rulesPage.value++
       settings.cache = data.cache
     } catch (e: any) {
-      showError(`读取规则失败: ${e.message}`)
+      if (req === rulesReq) showError(`读取规则失败: ${e.message}`)
     } finally {
-      loading.value = false
+      if (req === rulesReq) {
+        loading.value = false
+        rulesLoadingMore.value = false
+      }
     }
+  }
+
+  function loadMoreRules() {
+    loadRules(false)
   }
 
   const statusMeta: Record<string, { label: string; color: string }> = {
@@ -304,7 +374,7 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     disabled: { label: '停用', color: 'warning' },
   }
 
-  function statusOf(rule: SplitRule) {
+  function statusOf(rule: SplitRuleBrief) {
     return statusMeta[rule.status] || { label: rule.status, color: 'grey' }
   }
 
@@ -346,28 +416,30 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     return originMeta[k] || legacyOriginMeta
   }
 
-  function originOf(rule: SplitRule) {
+  function originOf(rule: SplitRuleBrief) {
     return originMetaOf(rule?.origin)
   }
 
   /** 连番号折算规则：只写渲染词、不写剧集组（reference 固定为 tmdb） */
-  function isAbsoluteRule(rule: SplitRule | null | undefined) {
+  function isAbsoluteRule(rule: SplitRuleBrief | null | undefined) {
     return String(rule?.reference || '') === 'tmdb'
   }
 
-  async function toggleRule(rule: SplitRule) {
+  async function toggleRule(rule: SplitRuleBrief) {
     const next = rule.status === 'active' ? 'disabled' : 'active'
     try {
+      // 列表里是轻量概要，启停要带全量分组回去重编译渲染词 → 先取整条
+      const full = await seasonSplitApi.getRule(rule.tmdb_id)
       await seasonSplitApi.saveRule({
-        tmdb_id: rule.tmdb_id,
-        groups: rule.groups,
-        overrides: rule.overrides,
-        excluded: rule.excluded as any,
-        names: rule.names,
-        reference: rule.reference,
+        tmdb_id: full.tmdb_id,
+        groups: full.groups,
+        overrides: full.overrides,
+        excluded: full.excluded as any,
+        names: full.names,
+        reference: full.reference,
         status: next,
       })
-      success(`已${next === 'active' ? '启用' : '停用'}：${rule.title}`)
+      success(`已${next === 'active' ? '启用' : '停用'}：${full.title || rule.title}`)
       await loadRules()
       await reloadCache()
     } catch (e: any) {
@@ -375,7 +447,7 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     }
   }
 
-  async function removeRule(rule: SplitRule) {
+  async function removeRule(rule: SplitRuleBrief) {
     const ok = await confirm({
       title: '删除分季规则',
       content: `确定删除「${rule.title}」(TMDB ${rule.tmdb_id}) 的分季规则？删除后该番恢复按 TMDB 原始季号整理。`,
@@ -391,7 +463,7 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     }
   }
 
-  async function pushGroup(rule: SplitRule | null | undefined) {
+  async function pushGroup(rule: SplitRuleBrief | null | undefined) {
     if (!rule) {
       warning('请先保存规则，再写入 SYTMDB')
       return
@@ -400,7 +472,7 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
       warning('连番号折算规则只写渲染词，不写 SYTMDB 剧集组')
       return
     }
-    const groupCount = (rule.groups || []).length
+    const groupCount = rule.group_count ?? (rule as SplitRule).groups?.length ?? 0
     const ok = await confirm({
       title: '写入 SYTMDB 剧集组',
       content:
@@ -811,23 +883,25 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     }
   }
 
-  async function editRule(rule: SplitRule) {
+  async function editRule(rule: SplitRuleBrief) {
     tmdbId.value = String(rule.tmdb_id)
     activeTab.value = 'workbench'
     loading.value = true
     try {
+      // 列表项是概要；编辑要用全量规则（分组 / 映射 / 渲染词），先取整条
+      const full = await seasonSplitApi.getRule(rule.tmdb_id)
       // 只拉 TMDB 结构（左侧剧集列表需要），不重新取参照源、不重编译渲染词
       const data = await seasonSplitApi.preview({ tmdb_id: rule.tmdb_id, skip_references: true })
       preview.value = data
       suppressAutoCompile = true
-      groups.value = normalizeGroups(rule.groups || [])
-      names.value = rule.names || {}
-      excluded.value = (rule.excluded || []).map((item: any) =>
+      groups.value = normalizeGroups(full.groups || [])
+      names.value = full.names || {}
+      excluded.value = (full.excluded || []).map((item: any) =>
         Array.isArray(item) ? { s: Number(item[0]), e: Number(item[1]) } : { s: Number(item.s), e: Number(item.e) },
       )
-      reference.value = rule.reference || 'manual'
+      reference.value = full.reference || 'manual'
       manualRenderWords.value = false
-      compileResult.value = buildSavedCompileResult(rule, data.episodes || [])
+      compileResult.value = buildSavedCompileResult(full, data.episodes || [])
       await nextTick()
       suppressAutoCompile = false
       success('已载入规则（当前渲染词为已保存内容）')
@@ -944,13 +1018,18 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
     reloadCache,
     tvdbInput,
     blacklistInput,
+    blacklistSearch,
     blacklistItems,
     blacklistLoading,
+    blacklistLoadingMore,
+    blacklistTotal,
+    blacklistHasMore,
     blacklistRechecking,
     addBlacklist,
     removeBlacklist,
     recheckBlacklist,
     loadBlacklistMeta,
+    loadMoreBlacklist,
     refGenreIdsText,
     refCountriesText,
     fixedSizesText,
@@ -962,11 +1041,15 @@ export const useSeasonSplitStore = defineStore('seasonSplit', () => {
 
     // 规则库
     rules,
+    rulesTotal,
+    rulesHasMore,
+    rulesLoadingMore,
     ruleSearch,
     ruleStatus,
     ruleOrigin,
     ruleKind,
     loadRules,
+    loadMoreRules,
     statusOf,
     originOf,
     originMetaOf,

@@ -1348,7 +1348,38 @@ def settings_update(payload: dict) -> dict:
     return settings_snapshot()
 
 
-async def blacklist_meta() -> dict:
+async def _blacklist_search_tmdb_ids(q: str) -> List[int]:
+    """按名称反查元数据表，拿到黑名单候选 TMDB ID（标题 / 锁定名 / 原始名 模糊匹配）。"""
+    from sqlalchemy import or_, select
+
+    from database import db
+    from tmdbmatefull.models import TmdbDeepMeta
+
+    term = f"%{q}%"
+    async with db.session_scope(force_new=True):
+        result = await db.session.execute(
+            select(TmdbDeepMeta.tmdb_id).where(
+                or_(
+                    TmdbDeepMeta.title.ilike(term),
+                    TmdbDeepMeta.custom_title.ilike(term),
+                    TmdbDeepMeta.original_title.ilike(term),
+                ),
+            )
+        )
+    ids: List[int] = []
+    seen = set()
+    for (tmdb_id,) in result.all():
+        try:
+            n = int(tmdb_id)
+        except (TypeError, ValueError):
+            continue
+        if n not in seen:
+            seen.add(n)
+            ids.append(n)
+    return ids
+
+
+async def blacklist_meta(page: Optional[int] = None, page_size: int = 20, q: str = "") -> dict:
     """给黑名单补全名称 / 年份 + 判定来源（读项目内永久缓存 + 数据中心元数据资产）。
 
     名单本身从 PG 表 `public.season_split_blacklist` 读；名称 / 年份来自
@@ -1356,17 +1387,43 @@ async def blacklist_meta() -> dict:
     合并结果；不联网。tv 查不到再回退 movie。
     不返回 poster_path：黑名单只是维护 ID 的清单，前端也不再渲染海报。
     自动条目额外带上 reason / reason_label / at，供页面解释「为什么在、什么时候进的」。
+
+    `q`：搜索番名（标题 / 锁定名 / 原始名）或 TMDB ID；数字按 ID 精确匹配，
+    名称先反查元数据表拿候选 ID 再过滤名单。
+    page 为空时返回全量（增删黑名单后的回包用）；否则按 page/page_size 分页。
+    元数据用 get_many 一次批量读（按媒体类型各一条 IN 查询），避免名单很长时
+    逐条 get 的 N+1 拖慢页面。
     """
-    rows = await store.list_blacklist()
+    q = (q or "").strip()
+    id_filter: Optional[List[int]] = None
+    if q:
+        if q.isdigit():
+            id_filter = [int(q)]
+        else:
+            id_filter = await _blacklist_search_tmdb_ids(q)
+            if not id_filter:
+                result = {"items": [], "total": 0}
+                if page is not None:
+                    result["page"] = page
+                    result["page_size"] = page_size
+                return result
+
+    rows, total = await store.list_blacklist(page=page, page_size=page_size, tmdb_ids=id_filter)
 
     from metadata.meta_cache import MetaCacheManager
+
+    # tv: 优先，查不到回退 movie:
+    keys: List[str] = []
+    for row in rows:
+        tmdb_id = str(int(row["tmdb_id"]))
+        keys.append(f"tv:{tmdb_id}")
+        keys.append(f"movie:{tmdb_id}")
+    meta_map = await MetaCacheManager.get_many(keys)
 
     items: List[dict] = []
     for row in rows:
         tmdb_id = int(row["tmdb_id"])
-        meta = await MetaCacheManager.get(f"tv:{tmdb_id}")
-        if not meta:
-            meta = await MetaCacheManager.get(f"movie:{tmdb_id}")
+        meta = meta_map.get(f"tv:{tmdb_id}") or meta_map.get(f"movie:{tmdb_id}")
         m = meta or {}
         year = m.get("year") or ""
         is_auto = row.get("origin") == store.ORIGIN_AUTO
@@ -1382,4 +1439,8 @@ async def blacklist_meta() -> dict:
             "reason_label": _blacklist_reason_text(row) if is_auto else "",
             "at": row.get("decided_at") or None,
         })
-    return {"items": items}
+    result = {"items": items, "total": total}
+    if page is not None:
+        result["page"] = page
+        result["page_size"] = page_size
+    return result

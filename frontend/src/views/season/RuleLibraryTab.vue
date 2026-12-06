@@ -1,13 +1,54 @@
 <script setup lang="ts">
 /**
  * RuleLibraryTab — 番剧分季「规则库」子 Tab
+ *
+ * 列表用「后端 page/page_size 分页 + 前端 IntersectionObserver 触底加载」，
+ * 与数据中心「元数据资产」同一套做法，避免数据量大时一次性渲染全部卡片。
  */
+import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { useSeasonSplitStore } from '@/stores'
 import { DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'RuleLibraryTab' })
 
 const store = useSeasonSplitStore()
+
+// 无限滚动哨兵
+const rulesSentinelRef = ref<HTMLElement | null>(null)
+let rulesObserver: IntersectionObserver | null = null
+
+function cleanupRulesObserver() {
+  if (rulesObserver) {
+    rulesObserver.disconnect()
+    rulesObserver = null
+  }
+}
+
+function setupRulesObserver() {
+  cleanupRulesObserver()
+  nextTick(() => {
+    const el = rulesSentinelRef.value
+    if (!el) return
+    rulesObserver = new IntersectionObserver((entries) => {
+      if (
+        entries[0].isIntersecting
+        && !store.loading
+        && !store.rulesLoadingMore
+        && store.rulesHasMore
+      ) {
+        store.loadMoreRules()
+      }
+    }, { rootMargin: '300px' })
+    rulesObserver.observe(el)
+  })
+}
+
+watch(() => store.rules.length, () => {
+  if (store.rulesHasMore) setupRulesObserver()
+})
+
+onMounted(setupRulesObserver)
+onUnmounted(cleanupRulesObserver)
 </script>
 
 <template>
@@ -78,7 +119,7 @@ const store = useSeasonSplitStore()
     </div>
 
     <div class="text-caption text-medium-emphasis mb-3 px-1">
-      共 {{ store.rules.length }} 条。只有状态为 <b>生效</b> 的规则会被注入识别；草稿/停用只是保存着不动。
+      共 {{ store.rulesTotal }} 条。只有状态为 <b>生效</b> 的规则会被注入识别；草稿/停用只是保存着不动。
       卡片上的小标签就是「这条规则怎么来的」：<b>手动</b> = 工作台生成、<b>SYTMDB</b> = 一键导入、
       <b>自动</b> = 识别时自动生成、<b>历史</b> = 升级前保存（当时没记来源，无法区分）。
       <b>只写渲染词</b> = 连番号折算（TMDB 已分季、发布侧按 1..N 连编），不会写 SYTMDB 剧集组。
@@ -138,7 +179,7 @@ const store = useSeasonSplitStore()
           <div class="manage-card__info">
             <span class="manage-card__info-label">分组</span>
             <span class="manage-card__info-value">
-              {{ (rule.groups || []).length }} 组 · 覆盖 {{ rule.episode_total }} 集
+              {{ rule.group_count ?? 0 }} 组 · 覆盖 {{ rule.episode_total }} 集
             </span>
           </div>
           <div class="manage-card__info">
@@ -172,6 +213,16 @@ const store = useSeasonSplitStore()
         <div class="text-body-2 text-medium-emphasis">还没有分季规则，去「分组工作台」新建一条</div>
       </div>
     </v-card>
+
+    <!-- 无限滚动哨兵 -->
+    <div ref="rulesSentinelRef" style="min-height: 1px">
+      <div v-if="store.rulesLoadingMore" class="text-center pa-4">
+        <v-progress-circular indeterminate size="24" class="mr-2" />加载中...
+      </div>
+      <div v-else-if="!store.rulesHasMore && store.rules.length" class="text-center pa-4 text-caption text-medium-emphasis">
+        已全部加载（共 {{ store.rulesTotal }} 条）
+      </div>
+    </div>
 
     <!-- SYTMDB 剧集组一键导入 -->
     <v-dialog v-model="store.sytmdbOpen" max-width="920" scrollable>
