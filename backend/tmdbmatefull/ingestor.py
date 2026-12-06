@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from .models import TmdbDeepMeta, MediaTitleIndex, RefGenre, RefCompany, RefKeyword
 from .database import TmdbFullDB
 from config_manager import ConfigManager
+from .sytmdb_name import push_patch_name
 
 logger = logging.getLogger(__name__)
 
@@ -276,6 +277,15 @@ class TmdbFullIngestor:
         heal_trigger = _lang_code(heal_cfg.get("trigger")) or "ja"   # ja=仅日语 | non_target=任何非目标语言
         heal_region_order = heal_cfg.get("region_order") or None
         heal_strict = bool(heal_cfg.get("strict_lang", False))
+        # 锁定名称时同步写回 SY1024（SYTMDB）patch-name；失败不中断入库
+        push_name_enabled = bool(title_cfg.get("push_name_to_sytmdb"))
+        sytmdb_host = ""
+        sytmdb_token = ""
+        if push_name_enabled:
+            _root_cfg = ConfigManager.get_config() or {}
+            sytmdb_host = (_root_cfg.get("sytmdb_host") or "").strip()
+            sytmdb_token = (_root_cfg.get("sytmdb_token") or "").strip()
+            push_name_enabled = bool(sytmdb_host)
         simp_cfg = _cfg.get("simplified", {}) or {}
         simp_on = bool(simp_cfg.get("enabled"))
         simp_mode = simp_cfg.get("mode") or "t2s"
@@ -358,6 +368,7 @@ class TmdbFullIngestor:
                 # [CORE LOGIC] 名称锁定 / 自愈（受 tmdb_full.title.lock_on_ingest 与 self_heal.enabled 控制）
                 lock_on_ingest = title_cfg.get("lock_on_ingest", True)
                 self_heal_enabled = heal_cfg.get("enabled", True)
+                push_name = None
                 if existing and existing.custom_title and lock_on_ingest:
                     locked = existing.custom_title
                     final_locked = locked
@@ -383,6 +394,8 @@ class TmdbFullIngestor:
                         logger.info(f"[{tag}] {media_type}/{tmdb_id}: {locked!r} -> {stored!r}")
                     deep_meta.custom_title = stored
                     deep_meta.is_custom = True
+                    if push_name_enabled and stored and stored != locked:
+                        push_name = stored
                 else:
                     # 新记录 / 未开启锁定 / 无固定名：按目标语言重算初始锁定名。
                     initial_locked = main_title
@@ -406,6 +419,8 @@ class TmdbFullIngestor:
                         logger.info(f"[繁简转换] {media_type}/{tmdb_id}: {initial_locked!r} -> {stored!r}")
                     deep_meta.custom_title = stored
                     deep_meta.is_custom = bool(lock_on_ingest)
+                    if push_name_enabled and lock_on_ingest and stored:
+                        push_name = stored
                 
                 await session.merge(deep_meta)
                 
@@ -434,6 +449,8 @@ class TmdbFullIngestor:
                     await session.execute(stmt.on_conflict_do_update(index_elements=["id"], set_=update_cols))
 
                 await session.commit()
+                if push_name:
+                    await push_patch_name(sytmdb_host, sytmdb_token, tmdb_id, media_type, push_name)
                 logger.info(f"成功保存 {media_type}/{tmdb_id} 到数据库。")
                 return True
             except IntegrityError:

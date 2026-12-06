@@ -29,7 +29,7 @@ const newRegion = reactive<{ title: string; overview: string; heal: string }>({ 
 
 const DEFAULT = {
   fetch: { language: 'zh-CN', append_to_response: ['alternative_titles', 'keywords', 'translations', 'credits'], timeout_seconds: 20 },
-  title: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default', 'original'], prefer_original_when_cn_zh: true, lock_on_ingest: true },
+  title: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default', 'original'], prefer_original_when_cn_zh: true, lock_on_ingest: true, push_name_to_sytmdb: false },
   overview: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default'] },
   self_heal: { enabled: true, target_lang: 'zh', trigger: 'ja', region_order: ['CN', 'SG', 'HK', 'TW'], strict_lang: false, auto_on_ingest: false, auto_on_ingest_cooldown_hours: 24 },
   simplified: { enabled: false, mode: 't2s' },
@@ -94,6 +94,7 @@ function ensureShape() {
   if (!Array.isArray(cfg.title.fallback)) cfg.title.fallback = [...DEFAULT.title.fallback]
   if (cfg.title.prefer_original_when_cn_zh == null) cfg.title.prefer_original_when_cn_zh = true
   if (cfg.title.lock_on_ingest == null) cfg.title.lock_on_ingest = true
+  if (cfg.title.push_name_to_sytmdb == null) cfg.title.push_name_to_sytmdb = false
   if (!Array.isArray(cfg.overview.region_order)) cfg.overview.region_order = [...DEFAULT.overview.region_order]
   if (!Array.isArray(cfg.overview.fallback)) cfg.overview.fallback = [...DEFAULT.overview.fallback]
   if (cfg.self_heal.enabled == null) cfg.self_heal.enabled = true
@@ -208,6 +209,7 @@ async function save() {
           fallback: cfg.title.fallback || [],
           prefer_original_when_cn_zh: !!cfg.title.prefer_original_when_cn_zh,
           lock_on_ingest: !!cfg.title.lock_on_ingest,
+          push_name_to_sytmdb: !!cfg.title.push_name_to_sytmdb,
         },
         overview: {
           region_order: (cfg.overview.region_order || []).filter(Boolean),
@@ -354,7 +356,9 @@ onMounted(() => {
         <div class="d-flex ga-6 flex-wrap">
           <v-switch v-model="cfg.title.prefer_original_when_cn_zh" label="原产地 CN 且原语言中文时优先用原始名" color="primary" density="compact" hide-details />
           <v-switch v-model="cfg.title.lock_on_ingest" label="入库即锁定名称" color="primary" density="compact" hide-details />
+          <v-switch v-model="cfg.title.push_name_to_sytmdb" label="锁定名称时同步写回 SY1024（SYTMDB）" color="primary" density="compact" hide-details />
         </div>
+        <div class="text-caption text-medium-emphasis mt-1">写回 SY1024 需在「系统设置 → SYTMDB」配置地址/Token；写回失败只告警，不中断入库。</div>
       </v-card-text>
     </v-card>
 
