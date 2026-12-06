@@ -638,8 +638,9 @@ async def _run_maintenance_action(action_id: str, params: Optional[Dict[str, Any
         from routers.bangumi import warmup_raw_cache
         await warmup_raw_cache(force=False)
     elif action_id == "maint_sytmdb_sync":
-        from routers.sytmdb import _do_sytmdb_sync, _get_sytmdb_config
-        addr, token = _get_sytmdb_config()
+        from routers.sytmdb import _do_sytmdb_sync
+        from clients.sytmdb import connection_from_config
+        addr, token = connection_from_config()
         if not addr:
             raise ValueError("未配置 SYTMDB 地址，请先在系统设置中填写 SYTMDB Host")
         await _do_sytmdb_sync(addr, token)

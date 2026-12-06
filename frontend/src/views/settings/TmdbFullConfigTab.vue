@@ -356,9 +356,9 @@ onMounted(() => {
         <div class="d-flex ga-6 flex-wrap">
           <v-switch v-model="cfg.title.prefer_original_when_cn_zh" label="原产地 CN 且原语言中文时优先用原始名" color="primary" density="compact" hide-details />
           <v-switch v-model="cfg.title.lock_on_ingest" label="入库即锁定名称" color="primary" density="compact" hide-details />
-          <v-switch v-model="cfg.title.push_name_to_sytmdb" label="锁定名称时同步写回 SY1024（SYTMDB）" color="primary" density="compact" hide-details />
+          <v-switch v-model="cfg.title.push_name_to_sytmdb" label="锁定名称时同步写回 SYTMDB" color="primary" density="compact" hide-details />
         </div>
-        <div class="text-caption text-medium-emphasis mt-1">写回 SY1024 需在「系统设置 → SYTMDB」配置地址/Token；写回失败只告警，不中断入库。</div>
+        <div class="text-caption text-medium-emphasis mt-1">写回 SYTMDB 需在「系统设置 → SYTMDB」配置地址/Token；写回失败只告警，不中断入库。</div>
       </v-card-text>
     </v-card>
 

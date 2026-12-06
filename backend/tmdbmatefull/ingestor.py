@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from .models import TmdbDeepMeta, MediaTitleIndex, RefGenre, RefCompany, RefKeyword
 from .database import TmdbFullDB
 from config_manager import ConfigManager
-from .sytmdb_name import push_patch_name
+from clients.sytmdb import push_patch_name
 
 logger = logging.getLogger(__name__)
 
@@ -277,7 +277,7 @@ class TmdbFullIngestor:
         heal_trigger = _lang_code(heal_cfg.get("trigger")) or "ja"   # ja=仅日语 | non_target=任何非目标语言
         heal_region_order = heal_cfg.get("region_order") or None
         heal_strict = bool(heal_cfg.get("strict_lang", False))
-        # 锁定名称时同步写回 SY1024（SYTMDB）patch-name；失败不中断入库
+        # 锁定名称时同步写回 SYTMDB patch-name；失败不中断入库
         push_name_enabled = bool(title_cfg.get("push_name_to_sytmdb"))
         sytmdb_host = ""
         sytmdb_token = ""

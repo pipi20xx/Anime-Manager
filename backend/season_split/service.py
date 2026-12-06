@@ -9,7 +9,7 @@ import json
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
-import httpx
+from clients.sytmdb import connection_from_config, fetch_episode_group, write_episode_group
 
 from . import compiler, grouping, store, sytmdb_source
 from .constants import ANIME_GENRE_ID
@@ -1147,39 +1147,11 @@ async def push_episode_group(tmdb_id: int) -> dict:
     if not groups:
         raise ValueError("规则里没有剧集组数据")
 
-    cfg = _cfg()
-    addr = (cfg.get("sytmdb_host") or "").strip()
-    token = (cfg.get("sytmdb_token") or "").strip()
+    addr, token = connection_from_config()
     if not addr:
         raise ValueError("未配置 SYTMDB 地址（系统设置 → SYTMDB）")
 
-    url = _sytmdb_url(addr, tmdb_id)
-    headers = {"Accept": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-
-    async with httpx.AsyncClient(timeout=30) as client:
-        probe = await client.get(url, headers=headers)
-        if probe.status_code != 200:
-            created = await client.post(url, headers=headers)
-            if created.status_code >= 400:
-                raise ValueError(f"SYTMDB 创建剧集组失败 HTTP {created.status_code}: {created.text[:200]}")
-        resp = await client.put(url, headers=headers, json={"groups": groups})
-
-    if resp.status_code >= 400:
-        raise ValueError(f"SYTMDB 写入失败 HTTP {resp.status_code}: {resp.text[:200]}")
-    return {
-        "tmdb_id": tmdb_id,
-        "groups": len(groups),
-        "message": f"已写入 {len(groups)} 个剧集组",
-        "response": resp.json() if resp.content else {},
-    }
-
-
-def _sytmdb_url(addr: str, tmdb_id: int) -> str:
-    """剧集组写回地址。补全逻辑与读取侧一致（sytmdb_source.base_url），
-    避免「ip:8121」被拼成 ip:8121:8121。"""
-    return f"{sytmdb_source.base_url(addr)}/api/tv/{tmdb_id}/episodegroup"
+    return await write_episode_group(addr, token, tmdb_id, groups)
 
 
 # ---------------------------------------------------------------------------
@@ -1187,8 +1159,7 @@ def _sytmdb_url(addr: str, tmdb_id: int) -> str:
 # ---------------------------------------------------------------------------
 
 def _sytmdb_conn() -> tuple[str, str]:
-    cfg = _cfg()
-    return (cfg.get("sytmdb_host") or "").strip(), (cfg.get("sytmdb_token") or "").strip()
+    return connection_from_config()
 
 
 async def sytmdb_candidates() -> dict:
@@ -1261,7 +1232,7 @@ async def sytmdb_import(tmdb_ids: Optional[List[int]] = None, status: str = "act
             return None
         try:
             async with sem:
-                raw = await sytmdb_source.fetch_episode_group(addr, token, tmdb_id)
+                raw = await fetch_episode_group(addr, token, tmdb_id)
             built = sytmdb_source.build_rule(
                 {"id": tmdb_id, "name": row_meta["title"], "year": row_meta.get("year"),
                  "source": row_meta.get("source")},

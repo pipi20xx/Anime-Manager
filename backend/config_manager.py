@@ -48,7 +48,7 @@ class ConfigManager:
                 "fallback": ["default", "original"],
                 "prefer_original_when_cn_zh": True,
                 "lock_on_ingest": True,
-                # 锁定名称时同步写回 SY1024（SYTMDB）的 patch-name（默认关闭；失败不中断入库）
+                # 锁定名称时同步写回 SYTMDB 的 patch-name（默认关闭；失败不中断入库）
                 "push_name_to_sytmdb": False,
             },
             "overview": {

@@ -7,7 +7,8 @@ SYTMDB（sy1024 / 容器 emby-sytmdb）把「一部番怎么分成多季」存�
      "groups": [{"name": "第 1 季", "air_date": "", "order": 1,
                  "episodes": [{"episode_number": 1, "season_number": 1, "order": 0}, ...]}]}
 
-本模块只做三件事，**不依赖 TMDB 重新生成**：
+本模块负责「剧集组 → 映射表 → 渲染词」的翻译，**不依赖 TMDB 重新生成**：
+（SYTMDB 的 HTTP 请求已统一收口到 ``clients.sytmdb``）
 
 1. 拉「所有带剧集组的条目」——官方筛选参数 ``GET /api/items/tmdb-tv?has_episode_group=yes``。
    老版本 SYTMDB 的后端（routers/items.py 只认 search_term/source/poster_status/genre/
@@ -33,103 +34,12 @@ import asyncio
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-import httpx
+from clients.sytmdb import fetch_episode_group, fetch_tmdb_tv_items
 
 from . import compiler
 
-DEFAULT_PORT = 8121
-DEFAULT_PAGE_SIZE = 200
 # 两阶段搬运用的临时季号起点（真实季号不会有这么大）
 TEMP_SEASON_BASE = 9000
-
-
-# ---------------------------------------------------------------------------
-# 地址 / 请求
-# ---------------------------------------------------------------------------
-
-def base_url(addr: str) -> str:
-    """把配置里的地址补全成 http://host:port（无端口时按 SYTMDB 默认 8121）。"""
-    text = (addr or "").strip().rstrip("/")
-    if not text:
-        raise ValueError("未配置 SYTMDB 地址（系统设置 → SYTMDB）")
-    if "://" not in text:
-        text = f"http://{text}"
-    scheme, _, rest = text.partition("://")
-    host = rest.split("/", 1)[0]
-    tail = rest[len(host):]
-    has_port = ":" in host.rsplit("]", 1)[-1]  # 兼容 IPv6 字面量
-    # 只有 http / 裸主机名才补 SYTMDB 默认端口；https 不补（多半是反代在 443 上）
-    if not has_port and scheme.lower() != "https":
-        host = f"{host}:{DEFAULT_PORT}"
-    return f"{scheme}://{host}{tail}"
-
-
-def _headers(token: str = "") -> Dict[str, str]:
-    headers = {"Accept": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value != 0
-    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
-
-
-# ---------------------------------------------------------------------------
-# 读取 SYTMDB
-# ---------------------------------------------------------------------------
-
-async def fetch_tmdb_tv_items(addr: str, token: str = "",
-                              page_size: int = DEFAULT_PAGE_SIZE,
-                              max_pages: int = 100) -> Tuple[List[dict], int]:
-    """遍历 ``/api/items/tmdb-tv``，返回 (带剧集组的条目, 服务端报告的总数)。"""
-    base = base_url(addr)
-    items: List[dict] = []
-    total = 0
-    async with httpx.AsyncClient(timeout=30) as client:
-        for page in range(1, max_pages + 1):
-            params = {
-                "page": page,
-                "limit": page_size,
-                "has_episode_group": "yes",  # 新版 SYTMDB 原生筛选；老版忽略
-            }
-            resp = await client.get(f"{base}/api/items/tmdb-tv",
-                                    params=params, headers=_headers(token))
-            resp.raise_for_status()
-            data = resp.json() or {}
-            batch = data.get("items") or []
-            try:
-                total = int(data.get("total_items") or total or 0)
-            except (TypeError, ValueError):
-                pass
-            items.extend(batch)
-            if not data.get("has_more") or not batch:
-                break
-
-    matched = [item for item in items
-               if _truthy(item.get("has_episode_group")) and str(item.get("id") or "").strip()]
-    return matched, total
-
-
-async def fetch_episode_group(addr: str, token: str, tmdb_id: int) -> dict:
-    """读取单个番的剧集组 JSON；不存在时返回空结构。"""
-    base = base_url(addr)
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.get(f"{base}/api/tv/{int(tmdb_id)}/episodegroup",
-                                headers=_headers(token))
-        if resp.status_code == 404:
-            return {"id": str(tmdb_id), "description": "", "groups": []}
-        resp.raise_for_status()
-        data = resp.json() or {}
-    if isinstance(data, list):  # 个别版本直接返回分组数组
-        data = {"groups": data}
-    if not isinstance(data, dict):
-        data = {}
-    return data
 
 
 # ---------------------------------------------------------------------------
