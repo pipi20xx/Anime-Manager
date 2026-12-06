@@ -24,7 +24,7 @@ const { mappingCache, fetchMappingCache } = useMappingCache()
 const loading = ref(false)
 const saving = ref(false)
 
-const cfg = reactive<any>({ fetch: {}, title: {}, overview: {}, self_heal: {}, online: {} })
+const cfg = reactive<any>({ fetch: {}, title: {}, overview: {}, self_heal: {}, simplified: {}, online: {} })
 const newRegion = reactive<{ title: string; overview: string; heal: string }>({ title: '', overview: '', heal: '' })
 
 const DEFAULT = {
@@ -32,6 +32,7 @@ const DEFAULT = {
   title: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default', 'original'], prefer_original_when_cn_zh: true, lock_on_ingest: true },
   overview: { region_order: ['CN', 'SG', 'HK', 'TW'], fallback: ['default'] },
   self_heal: { enabled: true, region_order: ['CN', 'SG', 'HK', 'TW'] },
+  simplified: { enabled: false, mode: 't2s' },
   online: { language: 'zh-CN', search_language: 'zh-CN', timeout_seconds: 10, append_to_response: ['credits', 'external_ids', 'images'], include_image_language: 'en,null', cache: { enabled: true, search_ttl_hours: 6, detail_ttl_hours: 168, season_ttl_hours: 6, alt_titles_ttl_hours: 6 } },
 }
 
@@ -77,6 +78,9 @@ function ensureShape() {
   if (!Array.isArray(cfg.overview.fallback)) cfg.overview.fallback = [...DEFAULT.overview.fallback]
   if (cfg.self_heal.enabled == null) cfg.self_heal.enabled = true
   if (!Array.isArray(cfg.self_heal.region_order)) cfg.self_heal.region_order = [...DEFAULT.self_heal.region_order]
+  cfg.simplified ||= {}
+  if (cfg.simplified.enabled == null) cfg.simplified.enabled = false
+  if (!cfg.simplified.mode) cfg.simplified.mode = 't2s'
   cfg.online ||= {}
   if (!cfg.online.language) cfg.online.language = 'zh-CN'
   if (!cfg.online.search_language) cfg.online.search_language = cfg.online.language || 'zh-CN'
@@ -187,6 +191,10 @@ async function save() {
         self_heal: {
           enabled: !!cfg.self_heal.enabled,
           region_order: (cfg.self_heal.region_order || []).filter(Boolean),
+        },
+        simplified: {
+          enabled: !!cfg.simplified.enabled,
+          mode: cfg.simplified.mode || 't2s',
         },
         online: {
           language: String(cfg.online.language || 'zh-CN').trim() || 'zh-CN',
@@ -382,6 +390,23 @@ onMounted(() => {
       </v-card-text>
     </v-card>
 
+    <!-- 简繁转换 -->
+    <v-card class="glass-card mb-4">
+      <SectionHeader card-title icon="mdi-translate" title="简繁转换（繁 → 简）" />
+      <v-card-text class="pa-4">
+        <v-switch v-model="cfg.simplified.enabled" label="启用：按 OpenCC 将「锁定名称」的繁体转为简体（默认关闭）" color="primary" density="compact" hide-details class="mb-2" />
+        <v-row v-if="cfg.simplified.enabled" density="compact">
+          <v-col cols="12" sm="4">
+            <v-select v-model="cfg.simplified.mode" :items="[{ title: '通用繁→简 (t2s)', value: 't2s' }, { title: '台湾正体→简 (tw2s)', value: 'tw2s' }, { title: '香港繁体→简 (hk2s)', value: 'hk2s' }]" label="转换模式" density="compact" variant="outlined" hide-details />
+          </v-col>
+        </v-row>
+        <div class="text-caption text-medium-emphasis mt-1">
+          仅作用于<b>锁定名称 custom_title</b>；<b>不会</b>修改官方标题列、标题索引、简介、以及 full_data 原始数据。
+          优先使用 OpenCC（未安装时回退内置 zhconv）。仅对「新入库 / 刷新」的记录生效。
+        </div>
+      </v-card-text>
+    </v-card>
+
     <!-- ===== 分组二：TMDB 统一入口设置 ===== -->
     <div class="d-flex align-center ga-2 mt-2 mb-1">
       <v-icon color="primary" size="22">mdi-cloud-search-outline</v-icon>
@@ -407,7 +432,7 @@ onMounted(() => {
             <v-text-field v-model="cfg.online.timeout_seconds" type="number" label="超时（秒）" density="compact" variant="outlined" hide-details />
           </v-col>
           <v-col cols="12" sm="6" md="3">
-            <v-text-field v-model="cfg.online.include_image_language" label="图片语言 (include_image_language)" density="compact" variant="outlined" hide-details />
+            <v-text-field v-model="cfg.online.include_image_language" label="图片语言过滤 (include_image_language)" density="compact" variant="outlined" hide-details hint="仅当附加字段含 images 时生效；逗号分隔 ISO 语言码，null=无语言图，如 en,null（过滤，非排序）" persistent-hint />
           </v-col>
         </v-row>
         <div class="text-subtitle-2 font-weight-medium mt-3 mb-1">附加字段（append_to_response）</div>

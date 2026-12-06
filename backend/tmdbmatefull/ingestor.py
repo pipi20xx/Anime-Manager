@@ -20,6 +20,42 @@ _KANA_RE = re.compile(r"[\u3041-\u3096\u30a1-\u30fa\u30fd-\u30ff\uff66-\uff9d]")
 def has_japanese_kana(text: Any) -> bool:
     return bool(text) and bool(_KANA_RE.search(str(text)))
 
+
+# ===== 繁 → 简 转换 =====
+# 优先使用 OpenCC（若环境已安装 opencc / opencc-python-reimplemented）；
+# 否则回退到项目已内置的 zhconv（同样是繁→简，纯 Python，无需额外依赖）。
+_opencc_converters: Dict[str, Any] = {}
+_opencc_checked = {"done": False, "available": False}
+
+
+def to_simplified(text: Any, mode: str = "t2s") -> Any:
+    if not text:
+        return text
+    s = str(text)
+    if not _opencc_checked["done"]:
+        try:
+            import opencc  # noqa: F401
+            _opencc_checked["available"] = True
+        except Exception:
+            _opencc_checked["available"] = False
+        _opencc_checked["done"] = True
+    if _opencc_checked["available"]:
+        try:
+            from opencc import OpenCC
+            cfg = mode if mode in ("t2s", "tw2s", "hk2s") else "t2s"
+            conv = _opencc_converters.get(cfg)
+            if conv is None:
+                conv = OpenCC(cfg)
+                _opencc_converters[cfg] = conv
+            return conv.convert(s)
+        except Exception as e:
+            logger.warning(f"[繁简转换] OpenCC 失败，回退 zhconv: {e}")
+    try:
+        import zhconv
+        return zhconv.convert(s, "zh-cn")
+    except Exception:
+        return s
+
 class TmdbFullIngestor:
     """
     专门负责 TMDB 全量数据的：抓取 -> 格式化(脱水) -> 写入数据库
@@ -136,6 +172,11 @@ class TmdbFullIngestor:
         title_cfg = _cfg.get("title", {}) or {}
         overview_cfg = _cfg.get("overview", {}) or {}
         heal_cfg = _cfg.get("self_heal", {}) or {}
+        simp_cfg = _cfg.get("simplified", {}) or {}
+        simp_on = bool(simp_cfg.get("enabled"))
+        simp_mode = simp_cfg.get("mode") or "t2s"
+        # 繁简转换：只作用于锁定名称 custom_title；不改 title/索引/简介/full_data
+        conv_locked = (lambda s: to_simplified(s, simp_mode)) if simp_on else (lambda s: s)
 
         # 标题：按配置的地区顺序 + 兜底（default=TMDB title/name，original=原始名）
         title_candidates = []
@@ -176,11 +217,11 @@ class TmdbFullIngestor:
         title_map = {}
         if main_title: title_map[main_title] = "primary"
         if orig_title: title_map[orig_title] = "original"
-        
+
         for tr in tmdb_data.get('translations', {}).get('translations', []):
             t = tr.get('data', {}).get('title') or tr.get('data', {}).get('name')
             if t and t not in title_map: title_map[t] = "translation"
-            
+
         alt_list = tmdb_data.get('alternative_titles', {}).get('titles') or tmdb_data.get('alternative_titles', {}).get('results') or []
         for a in alt_list:
             t = a.get('title') or a.get('name')
@@ -215,17 +256,19 @@ class TmdbFullIngestor:
                 self_heal_enabled = heal_cfg.get("enabled", True)
                 if existing and existing.custom_title and lock_on_ingest:
                     locked = existing.custom_title
+                    final_locked = locked
                     # 日语锁定名自愈：按 self_heal.region_order 重选非假名标题，选不到则保留
                     if self_heal_enabled and has_japanese_kana(locked):
                         healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
                         if healed and not has_japanese_kana(healed):
-                            deep_meta.custom_title = healed
-                            if healed != locked:
-                                logger.info(f"[名称自愈] {media_type}/{tmdb_id}: {locked!r} -> {healed!r}")
-                        else:
-                            deep_meta.custom_title = locked
-                    else:
-                        deep_meta.custom_title = locked
+                            final_locked = healed
+                    stored = conv_locked(final_locked)
+                    heal_changed = final_locked != locked
+                    conv_changed = stored != final_locked
+                    if heal_changed or conv_changed:
+                        tag = "名称自愈+繁简" if (heal_changed and conv_changed) else ("名称自愈" if heal_changed else "繁简转换")
+                        logger.info(f"[{tag}] {media_type}/{tmdb_id}: {locked!r} -> {stored!r}")
+                    deep_meta.custom_title = stored
                     deep_meta.is_custom = True
                 else:
                     # 新记录 / 未开启锁定 / 无固定名：按当前配置顺序重算。
@@ -235,7 +278,10 @@ class TmdbFullIngestor:
                         healed = TmdbFullIngestor.pick_preferred_title(tmdb_data, media_type, avoid_kana=True)
                         if healed and (has_japanese_kana(initial_locked) or not initial_locked):
                             initial_locked = healed
-                    deep_meta.custom_title = initial_locked
+                    stored = conv_locked(initial_locked)
+                    if stored != initial_locked:
+                        logger.info(f"[繁简转换] {media_type}/{tmdb_id}: {initial_locked!r} -> {stored!r}")
+                    deep_meta.custom_title = stored
                     deep_meta.is_custom = bool(lock_on_ingest)
                 
                 await session.merge(deep_meta)

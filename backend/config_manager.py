@@ -57,6 +57,10 @@ class ConfigManager:
                 "enabled": True,
                 "region_order": ["CN", "SG", "HK", "TW"],
             },
+            "simplified": {
+                "enabled": False,
+                "mode": "t2s",
+            },
         },
         # ==== TMDB 识别在线请求（TMDBProvider：搜索/详情）可配置项 ====
         "tmdb_online": {
