@@ -6,9 +6,12 @@ from sqlalchemy import func, not_, and_, cast, Text
 from sqlalchemy.dialects.postgresql import array as pg_array, ARRAY as PG_ARRAY
 from .models import TmdbDeepMeta, RefGenre, RefCompany, RefKeyword
 from .database import TmdbFullDB
-from .text_utils import HAN_PATTERN, KANA_PATTERN
 
 logger = logging.getLogger("TmdbFullBrowser")
+
+# 汉字 / 日文假名字母（假名排除 ・(U+30FB)、ー(U+30FC)、゠(U+30A0) 等符号，避免中文误判）
+HAN_PATTERN = r"[\u3400-\u4dbf\u4e00-\u9fff]"
+KANA_PATTERN = r"[\u3041-\u3096\u30a1-\u30fa\u30fd-\u30ff\uff66-\uff9d]"
 
 class TmdbFullBrowser:
     """
