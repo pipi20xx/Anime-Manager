@@ -63,9 +63,22 @@ class EnrichmentStage:
                 for f in ["poster_path", "backdrop_path", "overview", "release_date", "year", "genres", "original_language", "vote_average"]:
                     if archive.get(f): ctx.tmdb_data[f] = archive[f]
                 
-                # 3. 计算二级分类
+                # 3. 计算二级分类（档案条件 + 识别解析匹配条件）
+                resource = None
+                if ctx.meta:
+                    resource = {
+                        "resolution": getattr(ctx.meta, "resource_pix", None),
+                        "team": getattr(ctx.meta, "resource_team", None),
+                        "source": getattr(ctx.meta, "resource_type", None),
+                        "video_encode": getattr(ctx.meta, "video_encode", None),
+                        "audio_encode": getattr(ctx.meta, "audio_encode", None),
+                        "video_effect": getattr(ctx.meta, "video_effect", None),
+                        "subtitle": getattr(ctx.meta, "subtitle_lang", None),
+                        "platform": getattr(ctx.meta, "resource_platform", None),
+                    }
                 s_cat = await TmdbMateFullManager.calculate_secondary_categories_with_data(
-                    m_id, m_type, await TmdbMateFullManager.load_secondary_rules(), archive
+                    m_id, m_type, await TmdbMateFullManager.load_secondary_rules(), archive,
+                    resource=resource,
                 )
                 ctx.tmdb_data["secondary_category"] = s_cat
                 

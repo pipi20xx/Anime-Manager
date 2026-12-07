@@ -1,7 +1,15 @@
 from typing import List, Dict, Any, Optional, Union
 import logging
 
+from rss_core.field_match import check_conditions
+
 logger = logging.getLogger(__name__)
+
+# 识别解析匹配条件键（资源级规格字段，与 field_match.FIELD_MATCH_STRATEGY 一致）
+SPEC_CRITERIA_KEYS = {
+    "resolution", "team", "source", "video_encode",
+    "audio_encode", "subtitle", "video_effect", "platform",
+}
 
 class TmdbFullClassifier:
     """
@@ -79,7 +87,13 @@ class TmdbFullClassifier:
         return meta_feat
 
     @staticmethod
-    async def calculate_with_data(tmdb_id: str, media_type: str, secondary_rules: List[Dict[str, Any]], data: Dict[str, Any]) -> str:
+    async def calculate_with_data(
+        tmdb_id: str,
+        media_type: str,
+        secondary_rules: List[Dict[str, Any]],
+        data: Dict[str, Any],
+        resource: Optional[Dict[str, Any]] = None,
+    ) -> str:
         if not data or not secondary_rules:
             return ""
 
@@ -95,9 +109,18 @@ class TmdbFullClassifier:
             criteria = rule.get("criteria", {})
             if not criteria: continue
 
-            # 执行匹配
-            if TmdbFullClassifier._check_rule_match(criteria, meta_feat):
-                matched_names.append(rule["name"])
+            # 拆分：档案级条件（作品属性）与识别解析条件（资源规格字段）
+            archive_criteria = {k: v for k, v in criteria.items() if k not in SPEC_CRITERIA_KEYS}
+            spec_criteria = {k: v for k, v in criteria.items() if k in SPEC_CRITERIA_KEYS}
+
+            if archive_criteria and not TmdbFullClassifier._check_rule_match(archive_criteria, meta_feat):
+                continue
+            if spec_criteria and (resource is None or not check_conditions(spec_criteria, resource)):
+                continue
+            if not archive_criteria and not spec_criteria:
+                continue
+
+            matched_names.append(rule["name"])
 
         return "/".join(matched_names)
 
@@ -152,7 +175,7 @@ class TmdbFullClassifier:
         return True
 
     @staticmethod
-    async def calculate(tmdb_id: str, media_type: str, secondary_rules: List[Dict[str, Any]], deep_meta: Optional[Union[Dict, Any]]) -> str:
+    async def calculate(tmdb_id: str, media_type: str, secondary_rules: List[Dict[str, Any]], deep_meta: Optional[Union[Dict, Any]], resource: Optional[Dict[str, Any]] = None) -> str:
         # 复用 data 计算逻辑
         data = deep_meta if isinstance(deep_meta, dict) else (deep_meta.model_dump() if deep_meta else {})
-        return await TmdbFullClassifier.calculate_with_data(tmdb_id, media_type, secondary_rules, data)
+        return await TmdbFullClassifier.calculate_with_data(tmdb_id, media_type, secondary_rules, data, resource=resource)

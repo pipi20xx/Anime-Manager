@@ -12,7 +12,8 @@ import { ref, reactive, onMounted, onActivated } from 'vue'
 import { dataCenterApi } from '@/api'
 import { userMappingApi } from '@/api/userMapping'
 import { useNotification, useConfirm, downloadJson, useMappingCache, useDragSort } from '@/composables'
-import { EmptyState, DialogTitle, ArchiveCriteriaFields } from '@/components/common'
+import { EmptyState, DialogTitle, ArchiveCriteriaFields, FieldConditionsFields } from '@/components/common'
+import { SPEC_FIELD_LABELS } from '@/components/common/fieldConditions'
 
 const { success, error: showError, warning } = useNotification()
 const { confirm } = useConfirm()
@@ -38,7 +39,11 @@ const ruleForm = reactive({
   criteria: {} as Record<string, any>,
 })
 
-// 匹配条件由共用组件 ArchiveCriteriaFields 维护（直接绑定到 ruleForm.criteria）
+// 匹配条件由共用组件维护：
+// - 档案条件 ArchiveCriteriaFields（键同二级分类规则 criteria）
+// - 识别解析匹配条件 FieldConditionsFields（8 个资源规格字段，键为字段名）
+const specFields = ['resolution', 'team', 'source', 'video_encode', 'audio_encode', 'subtitle', 'video_effect', 'platform']
+  .map(k => ({ key: k, field: k, label: SPEC_FIELD_LABELS[k] }))
 
 function splitIds(ids: string | undefined): string[] {
   if (!ids) return []
@@ -157,13 +162,22 @@ const CRITERIA_FIELDS: { key: string; label: string; map?: 'genres' | 'companies
   { key: 'year', label: '年份/范围' },
 ]
 
+// 识别解析匹配条件（资源规格字段），卡片展示与编辑弹窗共用同一套字段
+const SPEC_CRITERIA_FIELDS = ['resolution', 'team', 'source', 'video_encode', 'audio_encode', 'subtitle', 'video_effect', 'platform']
+  .map(k => ({ key: k, label: SPEC_FIELD_LABELS[k] }))
+
 function getCriteriaLines(rule: any): { label: string; value: string; unrestricted: boolean }[] {
   const c = rule.criteria || {}
-  return CRITERIA_FIELDS.map(({ key, label, map }) => {
+  const archiveLines = CRITERIA_FIELDS.map(({ key, label, map }) => {
     const raw = key === 'origin_country' ? (c.origin_country || c.country_codes) : c[key]
     const val = map ? translateIds(raw, map) : (raw || '')
     return { label, value: val || '不限制', unrestricted: !val }
   })
+  const specLines = SPEC_CRITERIA_FIELDS.map(({ key, label }) => {
+    const raw = c[key] || ''
+    return { label, value: raw || '不限制', unrestricted: !raw }
+  })
+  return [...archiveLines, ...specLines]
 }
 
 const targetItems = [
@@ -219,7 +233,7 @@ defineExpose({ fetchRules })
           />
         </div>
 
-        <!-- 信息区：固定 7 个字段，空值显示「不限制」 -->
+        <!-- 信息区：档案条件 + 识别解析匹配条件，空值显示「不限制」 -->
         <div class="manage-card__body">
           <div class="manage-card__info" v-for="line in getCriteriaLines(rule)" :key="line.label">
             <span class="manage-card__info-label">{{ line.label }}</span>
@@ -260,6 +274,11 @@ defineExpose({ fetchRules })
 
         <!-- 档案条件统一由共用组件 ArchiveCriteriaFields 维护（标题由组件统一渲染） -->
         <ArchiveCriteriaFields v-model="ruleForm.criteria" />
+
+        <!-- 识别解析匹配条件（资源规格字段，标题由组件统一渲染） -->
+        <div class="mt-4">
+          <FieldConditionsFields :form="ruleForm.criteria" :fields="specFields" />
+        </div>
       </v-card-text>
       <v-divider />
       <v-card-actions class="pa-4">

@@ -249,9 +249,9 @@ class TmdbMateFullManager:
         return await TmdbFullClassifier.calculate(tmdb_id, media_type, secondary_rules, deep)
 
     @staticmethod
-    async def calculate_secondary_categories_with_data(tmdb_id: str, media_type: str, secondary_rules: List[Dict[str, Any]], data: Dict[str, Any]) -> str:
-        """[分拣] 直接基于传入的数据计算"""
-        return await TmdbFullClassifier.calculate_with_data(tmdb_id, media_type, secondary_rules, data)
+    async def calculate_secondary_categories_with_data(tmdb_id: str, media_type: str, secondary_rules: List[Dict[str, Any]], data: Dict[str, Any], resource: Optional[Dict[str, Any]] = None) -> str:
+        """[分拣] 直接基于传入的数据计算；resource 为识别解析匹配条件（8 个资源规格字段）。"""
+        return await TmdbFullClassifier.calculate_with_data(tmdb_id, media_type, secondary_rules, data, resource=resource)
 
     @staticmethod
     async def get_deep_meta(tmdb_id: str, media_type: str) -> Optional[TmdbDeepMeta]:
