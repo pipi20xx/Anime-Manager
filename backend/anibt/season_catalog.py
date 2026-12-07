@@ -180,12 +180,12 @@ async def lookup_by_bgm(bgm_id: int, max_age: int = DEFAULT_TTL_SECONDS) -> Opti
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[anibt] 按 bgmId={bgm_id} 定向查询失败，尝试 BGM 兜底: {exc}")
 
-    # 3. 项目内 BGM 统一 API 兜底（自带缓存）：只补 year，不参与集号回卷
-    #    （BGM 的 total_episodes 是 subject 总集数，与本季集数语义不同，用作回卷基数可能算错）
+    # 3. 项目内 BGM 统一 API 兜底（自带缓存）：total_episodes 可作回卷基数，同时补 year
     try:
         from recognition.data_provider.bangumi.client import BangumiProvider
         detail = await BangumiProvider.get_subject_details(bgm_id)
         if detail:
+            episodes = detail.get("total_episodes") or None
             year = None
             release_date = detail.get("release_date")
             if release_date:
@@ -193,9 +193,9 @@ async def lookup_by_bgm(bgm_id: int, max_age: int = DEFAULT_TTL_SECONDS) -> Opti
                     year = int(str(release_date)[:4])
                 except (TypeError, ValueError):
                     year = None
-            if year:
+            if episodes or year:
                 return {
-                    "episodes": None,
+                    "episodes": episodes,
                     "year": year,
                     "season_label": None,
                     "title": detail.get("title"),
