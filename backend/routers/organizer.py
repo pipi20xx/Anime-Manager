@@ -698,8 +698,8 @@ def _apply_history_filters(stmt, status: Optional[str], search: Optional[str],
 
 @router.get("/api/organize/history", summary="获取整理历史")
 async def get_organize_history(
-    limit: int = Query(50, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=1000),
     status: str = Query(None),
     search: str = Query(None),
     days: int = Query(None, ge=1, le=3650),
@@ -707,23 +707,36 @@ async def get_organize_history(
     end_date: str = Query(None)
 ):
     """
-    分页查询已完成的文件整理记录。
-    - limit: 返回数量限制（单页最多 1000，可用大数值拉取"最近 N 条"）
-    - offset: 偏移量（用于分页）
+    分页查询已完成的文件整理记录（与数据中心「元数据资产」同款 page/page_size 口径）。
+    - page: 页码（从 1 开始）
+    - page_size: 每页数量（默认 20，最大 1000，可用大数值拉取"最近 N 条"）
     - status: 按状态筛选 (success/failed/skipped)
     - search: 搜索标题或文件名
     - days: 仅最近 N 天（与 start_date/end_date 互斥，days 优先）
     - start_date/end_date: 时间范围，格式 YYYY-MM-DD（含当天）
+    返回 {items, total, page, page_size}。
     """
     from database import db
     from models import OrganizeHistory
-    from sqlmodel import select
+    from sqlmodel import select, func
 
     async with db.session_scope():
-        stmt = select(OrganizeHistory).order_by(OrganizeHistory.processed_at.desc()).offset(offset).limit(limit)
-        stmt = _apply_history_filters(stmt, status, search, days, start_date, end_date)
-        rows = await db.all(OrganizeHistory, stmt)
-        return [_with_via(h.model_dump()) for h in rows]
+        base = select(OrganizeHistory).order_by(OrganizeHistory.processed_at.desc())
+        base = _apply_history_filters(base, status, search, days, start_date, end_date)
+
+        # 与列表完全同口径的总数（去掉排序后再 count）
+        total = (await db.session.execute(
+            select(func.count()).select_from(base.order_by(None).subquery())
+        )).scalar() or 0
+
+        offset = (page - 1) * page_size
+        rows = await db.all(OrganizeHistory, base.offset(offset).limit(page_size))
+        return {
+            "items": [_with_via(h.model_dump()) for h in rows],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
 
 @router.get("/api/organize/history/stats", summary="获取整理历史统计")
 async def get_organize_history_stats():

@@ -10,7 +10,7 @@
  * - 删除确认带物理删除选项
  * - 跳过/失败消息行
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { organizerApi, taskHistoryApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import ExecutionLogModal from './ExecutionLogModal.vue'
@@ -24,7 +24,9 @@ const { confirm } = useConfirm()
 const historyList = ref<any[]>([])
 const historyLoading = ref(false)
 const historyStats = ref<{ total: number; today_total: number; today_failed: number; by_status?: Record<string, number> } | null>(null)
-const historyOffset = ref(0)
+const historyPage = ref(1)
+const historyTotal = ref(0)
+const HISTORY_PAGE_SIZE = 20
 const historyHasMore = ref(true)
 const historyStatusFilter = ref<string>('all')
 const historySearch = ref('')
@@ -81,7 +83,7 @@ function buildFilterParams(): Record<string, any> {
 async function fetchHistory(isRefresh = false) {
   if (historyLoading.value) return
   if (isRefresh) {
-    historyOffset.value = 0
+    historyPage.value = 1
     historyHasMore.value = true
   }
   if (!historyHasMore.value && !isRefresh) return
@@ -90,20 +92,24 @@ async function fetchHistory(isRefresh = false) {
   try {
     const filters = buildFilterParams()
     // "最近 N 条"模式下一次拉全，无分页
-    const isTopMode = historyFilterMode.value === 'top' && filters.top
-    const data = await organizerApi.getHistory({
-      limit: isTopMode ? filters.top : 20,
-      offset: isTopMode ? 0 : historyOffset.value,
-      ...filters,
-    })
-    const items = Array.isArray(data) ? data : (data?.items || data?.data || [])
+    const isTopMode = historyFilterMode.value === 'top' && !!filters.top
+    const data = await organizerApi.getHistory(
+      isTopMode
+        ? { page: 1, page_size: filters.top, ...filters }
+        : { page: historyPage.value, page_size: HISTORY_PAGE_SIZE, ...filters },
+    )
+    const items = Array.isArray(data) ? data : (data?.items || [])
     if (isRefresh) {
       historyList.value = items
     } else {
       historyList.value = [...historyList.value, ...items]
     }
-    historyHasMore.value = isTopMode ? false : items.length >= 20
-    historyOffset.value += items.length
+    // 「最近 N 条」模式按实际拉取的条数展示；其余模式展示服务端返回的总数
+    historyTotal.value = isTopMode ? items.length : (data?.total ?? items.length)
+    historyHasMore.value = isTopMode
+      ? false
+      : items.length >= HISTORY_PAGE_SIZE && historyList.value.length < historyTotal.value
+    historyPage.value += 1
     fetchHistoryStats()
   } catch (e) {
     // 静默
@@ -155,6 +161,7 @@ async function deleteHistoryItem(item: any) {
     await organizerApi.deleteHistory(item.id, deleteFile)
     success('已删除')
     historyList.value = historyList.value.filter((h: any) => h.id !== item.id)
+    historyTotal.value = Math.max(0, historyTotal.value - 1)
     fetchHistoryStats()
   } catch (e) {
     showError('删除失败')
@@ -168,7 +175,8 @@ async function clearAllHistory() {
     await organizerApi.clearHistory()
     success('历史记录已清空')
     historyList.value = []
-    historyOffset.value = 0
+    historyPage.value = 1
+    historyTotal.value = 0
     historyHasMore.value = false
     historyStats.value = null
     fetchHistoryStats()
@@ -295,12 +303,44 @@ function getTmdbUrl(item: any): string {
   return `https://www.themoviedb.org/${type}/${item.tmdb_id}`
 }
 
+// --- 无限滚动（与元数据资产同款：IntersectionObserver 哨兵触底自动加载） ---
+const historySentinelRef = ref<HTMLElement | null>(null)
+let historyObserver: IntersectionObserver | null = null
+
+function setupHistoryObserver() {
+  cleanupHistoryObserver()
+  nextTick(() => {
+    const el = historySentinelRef.value
+    if (!el) return
+    historyObserver = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting && !historyLoading.value && historyHasMore.value) {
+        fetchHistory()
+      }
+    }, { rootMargin: '300px' })
+    historyObserver.observe(el)
+  })
+}
+
+function cleanupHistoryObserver() {
+  if (historyObserver) {
+    historyObserver.disconnect()
+    historyObserver = null
+  }
+}
+
+// 列表长度变化（首屏/刷新/追加）后重新绑定哨兵
+watch(() => historyList.value.length, () => {
+  if (historyHasMore.value) setupHistoryObserver()
+})
+
 // 首次挂载时自动加载数据
 onMounted(() => {
   if (historyList.value.length === 0) {
     fetchHistory()
   }
 })
+
+onUnmounted(cleanupHistoryObserver)
 
 // 暴露 fetchHistory 给父组件
 defineExpose({ fetchHistory })
@@ -551,9 +591,13 @@ defineExpose({ fetchHistory })
         </div>
       </v-card>
 
-      <div class="text-center pa-4">
-        <v-btn v-if="historyHasMore" variant="tonal" prepend-icon="mdi-chevron-down" :loading="historyLoading" @click="fetchHistory()">加载更多</v-btn>
-        <div v-else class="text-caption text-medium-emphasis">到底了，共 {{ historyList.length }} 条记录</div>
+      <div ref="historySentinelRef" style="min-height: 1px">
+        <div v-if="historyLoading && historyList.length > 0" class="text-center pa-4">
+          <v-progress-circular indeterminate size="24" class="mr-2" />加载中...
+        </div>
+        <div v-else-if="!historyHasMore && historyList.length > 0" class="text-center pa-4 text-caption text-medium-emphasis">
+          已全部加载（共 {{ historyTotal }} 条）
+        </div>
       </div>
     </div>
 

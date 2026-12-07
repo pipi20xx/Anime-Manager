@@ -102,9 +102,9 @@ startBackground: (body: any, opts?: { dry_run?: boolean }) =>
   saveConfig: (body: any) => api.post<any>('/api/config', body),
 
   // --- 整理历史 ---
-  /** 分页获取整理历史 */
-  getHistory: (params?: { limit?: number; offset?: number; status?: string; search?: string; days?: number; start_date?: string; end_date?: string }) =>
-    api.get<any>('/api/organize/history', { params }),
+  /** 分页获取整理历史（与数据中心元数据资产同款 page/page_size，返回 {items,total,page,page_size}） */
+  getHistory: (params?: { page?: number; page_size?: number; status?: string; search?: string; days?: number; start_date?: string; end_date?: string }) =>
+    api.get<{ items: any[]; total: number; page: number; page_size: number }>('/api/organize/history', { params }),
 
   /** 获取整理历史统计（状态分布 + 今日新增/今日失败） */
   getHistoryStats: () =>
