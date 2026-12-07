@@ -7,6 +7,8 @@
 
 策略说明:
     exact     - 整串精确匹配 (小写), 规则值支持逗号分隔多值
+    subtitle  - 字幕语言: 默认整串精确匹配, 另支持通用目标「中文」命中任意
+                含简体/繁体的条目值 (简体内封、简日双语、繁日外挂、简繁日内封…)
     composite - 复合值 token 匹配: 条目值可能是 "." 拼接的复合串
                 (如 "UHD.Blu-ray.Remux"/"Dolby Vision.HDR10+"), 拆 token 后
                 只要包含规则目标即可命中
@@ -42,7 +44,7 @@ def normalize_token(tok: str) -> str:
 FIELD_MATCH_STRATEGY = {
     "resolution": "exact",
     "team": "exact",
-    "subtitle": "exact",
+    "subtitle": "subtitle",
     "platform": "exact",
     "source": "composite",
     "video_effect": "composite",
@@ -60,6 +62,45 @@ ARCHIVE_CONDITION_KEYS = {
 
 def rule_targets(rule_val: str) -> list:
     return [t.strip() for t in rule_val.split(',') if t.strip()]
+
+
+# 字幕语言通用目标值: 选中「中文」即代表任意含简体/繁体的规范值。
+# 同时容忍手输的常见别名; 比较时统一小写。
+CHINESE_SUBTITLE_TARGETS = {"中文", "中文字幕", "中", "chinese", "chi", "zh"}
+
+# 条目值里代表中文的字幕代码 (CHS/CHT 及常见简体/繁体短码, 含 JPSC/JPTC 复合码)。
+# 整值通常是「简体内封」这类规范值, 但自定义翻译/直通值可能仍是代码, 一并认作中文。
+_CHINESE_SUBTITLE_CODE_RE = re.compile(
+    r"(?i)(?<![a-z])(?:chinese|chi|chs|cht|jpsc|jptc|sc|tc|gb|big5|zh)(?![a-z])"
+)
+
+
+def _is_chinese_subtitle_value(item_val: str) -> bool:
+    """条目字幕值是否属于中文 (简/繁、中文/中字, 或 CHS/CHT 等字幕代码)。"""
+    if ("简" in item_val or "繁" in item_val
+            or "中文" in item_val or "中字" in item_val):
+        return True
+    return bool(_CHINESE_SUBTITLE_CODE_RE.search(item_val))
+
+
+def _match_subtitle(rule_val, item_val) -> bool:
+    """字幕语言匹配: 整值精确匹配, 并支持「中文」通用目标命中任意简/繁字幕。"""
+    if not rule_val or not str(rule_val).strip():
+        return True
+    if not item_val:
+        return False
+    item_norm = str(item_val).strip()
+    item_lower = item_norm.lower()
+    for target in rule_targets(str(rule_val)):
+        t = target.strip()
+        if not t:
+            continue
+        if t.lower() in CHINESE_SUBTITLE_TARGETS:
+            if _is_chinese_subtitle_value(item_norm):
+                return True
+        elif t.lower() == item_lower:
+            return True
+    return False
 
 
 def _norm_tokens(s: str, seps: str) -> list:
@@ -80,6 +121,9 @@ def match_field(rule_val, item_val, strategy: str = "exact") -> bool:
         return False
 
     rule_val = str(rule_val)
+    if strategy == "subtitle":
+        return _match_subtitle(rule_val, item_val)
+
     if strategy == "exact":
         targets = [t.lower() for t in rule_targets(rule_val)]
         return str(item_val).strip().lower() in targets

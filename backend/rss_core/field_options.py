@@ -4,7 +4,8 @@
 
 封闭字段的值域全部由 recognition_engine.constants 的"规格值登记区"派生:
 识别端新增规范值时这里自动跟随, 无需维护。
-唯一需要人工补充的是 field_match.TOKEN_ALIASES (匹配端的宽容别名层)。
+仅字幕语言额外附加一个通用目标「中文」(SUBTITLE_WILDCARD_OPTIONS),
+以及 field_match.TOKEN_ALIASES (匹配端的宽容别名层) 需要人工维护。
 
 team 为开放字段, 由 routers/priority 从已识别的 feed_items 按频次聚合。
 """
@@ -69,6 +70,10 @@ def _build_subtitles() -> list:
 
 SUBTITLES = _build_subtitles()
 
+# 字幕语言下拉额外提供的「通用目标」: 选中「中文」即命中所有含简体/繁体的字幕版本
+# (简体内封、简日双语、繁日外挂、简繁日内封 等)。匹配语义见 field_match._match_subtitle。
+SUBTITLE_WILDCARD_OPTIONS = ["中文"]
+
 
 def get_static_options() -> dict:
     return {
@@ -78,5 +83,5 @@ def get_static_options() -> dict:
         "source": SOURCES,
         "video_effect": VIDEO_EFFECTS,
         "platform": PLATFORMS,
-        "subtitle": SUBTITLES,
+        "subtitle": SUBTITLE_WILDCARD_OPTIONS + SUBTITLES,
     }
