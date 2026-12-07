@@ -122,7 +122,7 @@ __version__ = _get_version()
 # Import Routers
 from routers import (
     recognition, organizer, cache, strm, config,
-    system, clients, rss, subscriptions, tmdb, bangumi, webhook, webhook_ledger, tmdb_full, explore, priority, calendar, auth, health, user_mapping, task_history, scheduler, assistant, sytmdb, file_hashes, appearance, font_manager, tmdb_blocklist, cd2, notifications, season_split
+    system, clients, rss, subscriptions, tmdb, bangumi, webhook, webhook_ledger, tmdb_full, explore, priority, calendar, auth, health, user_mapping, task_history, scheduler, assistant, sytmdb, file_hashes, appearance, font_manager, tmdb_blocklist, cd2, notifications, season_split, anibt
 )
 
 app = FastAPI(
@@ -169,6 +169,7 @@ app.include_router(file_hashes.router)
 app.include_router(appearance.router)
 app.include_router(font_manager.router)
 app.include_router(season_split.router, prefix="/api")
+app.include_router(anibt.router, prefix="/api")
 
 # --- API Audit & Security Middleware ---
 SENSITIVE_KEY_MARKERS = ("password", "token", "apikey", "api_key", "secret", "otp")

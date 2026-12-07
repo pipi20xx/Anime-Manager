@@ -48,6 +48,22 @@ const anibtUrl = computed(() => {
   return u
 })
 
+// AniBT 字幕组目录（缓存 7 天，后端接口 /api/anibt/subtitle-groups）
+const anibtGroupOptions = ref<any[]>([])
+const anibtGroupsLoading = ref(false)
+async function fetchAnibtGroups() {
+  anibtGroupsLoading.value = true
+  try {
+    const data: any = await api.get('/api/anibt/subtitle-groups')
+    const list = data?.data || []
+    anibtGroupOptions.value = list.map((g: any) => ({
+      title: `${g.name || g.slug}（${g.slug} · ${g.total_releases ?? 0} 发布）`,
+      value: g.slug,
+    }))
+  } catch { anibtGroupOptions.value = [] }
+  finally { anibtGroupsLoading.value = false }
+}
+
 // 订阅源详情弹窗
 const showItemsModal = ref(false)
 const currentFeedForItems = ref<any>(null)
@@ -94,6 +110,7 @@ async function openAddFeed() {
     include_keywords: '', exclude_keywords: '',
     provider: 'generic', anibt_bgm_id: null, anibt_group_slug: '',
   }
+  fetchAnibtGroups()
   showFeedModal.value = true
 }
 
@@ -110,6 +127,7 @@ async function openEditFeed(feed: any) {
   if (feedForm.value.force_ai === undefined || feedForm.value.force_ai === null) {
     feedForm.value.force_ai = await getGlobalFlag('force_ai', false)
   }
+  fetchAnibtGroups()
   showFeedModal.value = true
 }
 
@@ -287,10 +305,15 @@ defineExpose({ fetchFeeds })
               density="compact"
               class="mb-3"
             />
-            <v-text-field
+            <v-autocomplete
               v-model="feedForm.anibt_group_slug"
-              label="字幕组标识（可选，留空 = 该番全部组）"
-              placeholder="例如: nix-raws"
+              :items="anibtGroupOptions"
+              item-title="title"
+              item-value="value"
+              label="字幕组（可选，留空 = 该番全部组）"
+              placeholder="搜索字幕组名称..."
+              clearable
+              :loading="anibtGroupsLoading"
               variant="outlined"
               density="compact"
               class="mb-3"

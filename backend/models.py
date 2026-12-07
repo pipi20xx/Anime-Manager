@@ -731,6 +731,18 @@ class AnibtSeasonCache(SQLModel, table=True):
     title: Optional[str] = None
     fetched_at: datetime = Field(default_factory=datetime.now)
 
+class AnibtGroupCache(SQLModel, table=True):
+    """AniBT 字幕组目录缓存（/api/subtitle-groups，7 天过期）。"""
+    __tablename__ = "anibt_group_cache"
+    __table_args__ = {"schema": get_public_schema()}
+    __admin_name__ = "AniBT 字幕组目录缓存"
+    slug: str = Field(primary_key=True, index=True)
+    name: Optional[str] = None
+    status: Optional[str] = None
+    total_releases: Optional[int] = None
+    total_animes: Optional[int] = None
+    fetched_at: datetime = Field(default_factory=datetime.now)
+
 class EmbyMediaIndex(SQLModel, table=True):
     __tablename__ = "emby_media_index"
     __table_args__ = {"schema": get_public_schema()}
