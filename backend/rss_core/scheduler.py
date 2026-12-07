@@ -91,7 +91,7 @@ async def refresh_all_feeds():
 
             if getattr(feed, 'provider', 'generic') == ANIBT_PROVIDER:
                 # AniBT 站点源：结构化标签解析（含 site_facts），不经过 feedparser
-                raw_entries = parse_anibt_entries(content, catalog=anibt_catalog)
+                raw_entries = await parse_anibt_entries(content, catalog=anibt_catalog)
                 raw_count = len(raw_entries)
                 entries = []
                 filtered_count = 0

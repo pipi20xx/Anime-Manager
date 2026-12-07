@@ -124,3 +124,55 @@ async def ensure_catalog(force: bool = False, max_age: int = DEFAULT_TTL_SECONDS
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[anibt] 季度目录拉取失败（沿用原集号）: {exc}")
         return {}
+
+
+async def lookup_by_bgm(bgm_id: int, max_age: int = DEFAULT_TTL_SECONDS) -> Optional[Dict[str, Any]]:
+    """按 bgmId 定向查询一部番（GET /api/seasons/anime?bgmId=），并写缓存。
+
+    - 优先读本地缓存（未过期）；
+    - 缓存缺失/过期 → 定向请求一次并 upsert；
+    - 失败 → None（调用方按原集号处理）。
+    用于不在当前季度目录里的番剧（旧番/跨季番），补齐 episodes 与 year。
+    """
+    try:
+        now = datetime.now()
+
+        async with db.session_scope():
+            row = await db.get(AnibtSeasonCache, bgm_id)
+        if (
+            row is not None
+            and row.episodes
+            and row.fetched_at is not None
+            and (now - row.fetched_at).total_seconds() < max_age
+        ):
+            return {
+                "episodes": row.episodes,
+                "year": row.year,
+                "season_label": row.season_label,
+                "title": row.title,
+            }
+
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            resp = await client.get(SEASON_API_URL, params={"bgmId": bgm_id})
+            resp.raise_for_status()
+            data = resp.json()
+
+        info = _extract_catalog(data).get(bgm_id)
+        if not info:
+            return None
+
+        async with db.session_scope():
+            row = await db.get(AnibtSeasonCache, bgm_id)
+            if row is None:
+                row = AnibtSeasonCache(bgm_id=bgm_id)
+            row.episodes = info.get("episodes")
+            row.year = info.get("year")
+            row.season_label = info.get("season_label")
+            row.title = info.get("title")
+            row.fetched_at = now
+            await db.save(row, audit=False)
+
+        return info
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[anibt] 按 bgmId={bgm_id} 定向查询失败（沿用原集号）: {exc}")
+        return None

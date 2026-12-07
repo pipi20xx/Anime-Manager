@@ -93,17 +93,20 @@ def _extract_item_meta(item: ET.Element) -> Dict[str, Any]:
     return meta
 
 
-def parse_entries(content: bytes, catalog: Optional[Dict[int, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+async def parse_entries(content: bytes, catalog: Optional[Dict[int, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """解析 AniBT RSS，返回通用 entries 列表（含 site_facts）。
 
     entry 形状与 rss_core.scheduler 的通用解析一致：
     {title, link, fallback_link, description, guid, pub_date, site_facts, bgm_id, bgm_title}
 
-    catalog: 可选 {bgm_id: {episodes, year, season_label, title}}，
-    来自 AniBT 季度目录缓存，用于跨季组号自动回卷与 year 填充。
+    catalog: 可选 {bgm_id: {episodes, year, season_label, title}}，来自 AniBT 季度目录缓存。
+    条目 bgmId 不在 catalog 时，会按 bgmId 定向查询一次（GET /api/seasons/anime?bgmId=）
+    并写缓存，用于旧番/跨季番的集号回卷与 year 填充。
     """
     root = ET.fromstring(content)
     entries: List[Dict[str, Any]] = []
+    resolved: Dict[int, Dict[str, Any]] = dict(catalog or {})
+    missing_checked: set = set()
 
     for item in root.findall("channel/item"):
         try:
@@ -121,13 +124,23 @@ def parse_entries(content: bytes, catalog: Optional[Dict[int, Dict[str, Any]]] =
             if not guid:
                 guid = _norm_guid(link)
 
-            season_info = None
+            bgm_int = None
             try:
                 bgm_raw = meta.get("bgm_id")
-                if bgm_raw and catalog:
-                    season_info = catalog.get(int(bgm_raw))
+                if bgm_raw:
+                    bgm_int = int(bgm_raw)
             except (TypeError, ValueError):
-                season_info = None
+                bgm_int = None
+
+            season_info = None
+            if bgm_int is not None:
+                season_info = resolved.get(bgm_int)
+                if season_info is None and bgm_int not in missing_checked:
+                    missing_checked.add(bgm_int)
+                    from .season_catalog import lookup_by_bgm
+                    season_info = await lookup_by_bgm(bgm_int)
+                    if season_info:
+                        resolved[bgm_int] = season_info
 
             site_facts = build_site_facts(
                 meta,
