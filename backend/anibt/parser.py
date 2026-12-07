@@ -1,0 +1,137 @@
+"""AniBT RSS XML 解析。
+
+AniBT 条目里带两个自定义命名空间：
+- https://anibt.net/xmlns/rss/1.0/   （anibt:* 结构化标签）
+- https://anibt.moe/xmlns/0.1/       （<torrent> infohash/contentLength/filename）
+
+这里用标准库 ElementTree 直接解析，产出与通用 RSS 解析一致的 entries 形状，
+并额外携带 site_facts（站点事实直填结果）。解析失败/坏值只记日志，不整条失败。
+"""
+import logging
+import xml.etree.ElementTree as ET
+from typing import Any, Dict, List, Optional
+
+from .constants import ANIBT_NS, TORRENT_NS, MAX_CUSTOM_TAGS, MAX_TAG_LEN
+from .fields import build_site_facts
+
+logger = logging.getLogger(__name__)
+
+# anibt 命名空间下的单值标签 → meta 内部键
+_ANIBT_SINGLE_FIELDS = (
+    ("type", "type"),
+    ("releaseId", "release_id"),
+    ("releasePageUrl", "release_page_url"),
+    ("torrentUrl", "torrent_url"),
+    ("bgmId", "bgm_id"),
+    ("animeTitle", "anime_title"),
+    ("animeTitleEnglish", "anime_title_english"),
+    ("releaseTitle", "release_title"),
+    ("episode", "episode"),
+    ("episodeKey", "episode_key"),
+    ("version", "version"),
+    ("groupName", "group_name"),
+    ("groupSlug", "group_slug"),
+    ("resolution", "resolution"),
+    ("subtitle", "subtitle"),
+    ("format", "format"),
+    ("fileSize", "file_size"),
+)
+
+
+def _text(el: Optional[ET.Element]) -> Optional[str]:
+    if el is None:
+        return None
+    value = el.text
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
+
+
+def _norm_guid(value: Optional[str]) -> str:
+    guid = (value or "").strip()
+    if len(guid) > 500:
+        import hashlib
+
+        return hashlib.md5(guid.encode()).hexdigest()
+    return guid
+
+
+def _extract_item_meta(item: ET.Element) -> Dict[str, Any]:
+    """从单个 <item> 提取 AniBT 结构化标签与 torrent 命名空间信息。"""
+    meta: Dict[str, Any] = {}
+
+    for raw_tag, key in _ANIBT_SINGLE_FIELDS:
+        el = item.find(f"{{{ANIBT_NS}}}{raw_tag}")
+        value = _text(el)
+        if value:
+            meta[key] = value[:MAX_TAG_LEN]
+
+    # language 可能重复出现（多语言 CHS+CHT+JP…），收集后以 + 连接
+    lang_values: List[str] = []
+    for el in item.findall(f"{{{ANIBT_NS}}}language"):
+        value = _text(el)
+        if value:
+            lang_values.append(value[:MAX_TAG_LEN])
+    if lang_values:
+        meta["language"] = "+".join(lang_values)
+
+    custom_tags: List[str] = []
+    for el in item.findall(f"{{{ANIBT_NS}}}customTag")[:MAX_CUSTOM_TAGS]:
+        value = _text(el)
+        if value:
+            custom_tags.append(value[:MAX_TAG_LEN])
+    meta["custom_tags"] = custom_tags
+
+    # <torrent xmlns="https://anibt.moe/xmlns/0.1/">
+    tor = item.find(f"{{{TORRENT_NS}}}torrent")
+    if tor is not None:
+        meta["infohash"] = _text(tor.find(f"{{{TORRENT_NS}}}infohash"))
+        meta["torrent_content_length"] = _text(tor.find(f"{{{TORRENT_NS}}}contentLength"))
+        meta["torrent_filename"] = _text(tor.find(f"{{{TORRENT_NS}}}filename"))
+
+    return meta
+
+
+def parse_entries(content: bytes) -> List[Dict[str, Any]]:
+    """解析 AniBT RSS，返回通用 entries 列表（含 site_facts）。
+
+    entry 形状与 rss_core.scheduler 的通用解析一致：
+    {title, link, fallback_link, description, guid, pub_date, site_facts, bgm_id, bgm_title}
+    """
+    root = ET.fromstring(content)
+    entries: List[Dict[str, Any]] = []
+
+    for item in root.findall("channel/item"):
+        try:
+            meta = _extract_item_meta(item)
+
+            title = meta.get("release_title") or _text(item.find("title")) or "No Title"
+            guid = _norm_guid(meta.get("release_id") or _text(item.find("guid")) or "")
+
+            # 下载链接：优先 anibt:torrentUrl（直链 .torrent），其次 enclosure，最后 <link>
+            link = meta.get("torrent_url") or ""
+            enclosure = item.find("enclosure")
+            enclosure_url = enclosure.get("url") if enclosure is not None else None
+            if not link:
+                link = enclosure_url or _text(item.find("link")) or ""
+            if not guid:
+                guid = _norm_guid(link)
+
+            site_facts = build_site_facts(meta)
+
+            entries.append({
+                "title": title,
+                "link": link,
+                "fallback_link": enclosure_url if enclosure_url and enclosure_url != link else None,
+                "description": _text(item.find("description")) or "",
+                "guid": guid,
+                "pub_date": _text(item.find("pubDate")) or "",
+                "site_facts": site_facts,
+                "bgm_id": site_facts.get("bgm_id") if site_facts else None,
+                "bgm_title": site_facts.get("bgm_title") if site_facts else None,
+            })
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"[anibt] 单条解析失败（跳过该条）: {exc}")
+
+    return entries

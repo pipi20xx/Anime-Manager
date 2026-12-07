@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 # 只允许这些字段进入 torrent_manifest.facts，防止把识别结果里的脏字段写进表
 FACT_FIELDS = (
-    "tmdb_id", "title", "media_type", "season", "episode",
+    "tmdb_id", "bgm_id", "bgm_title", "title", "media_type", "season", "episode",
     "end_episode", "is_batch", "year", "resolution", "team",
     "source", "video_encode", "audio_encode", "video_effect",
     "subtitle", "platform", "secondary_category", "origin_country",
@@ -43,7 +43,7 @@ def normalize_facts(raw: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
             continue
         out[key] = val
 
-    if not out.get("tmdb_id"):
+    if not out.get("tmdb_id") and not out.get("bgm_id"):
         return None
 
     season = _int_or_none(out.get("season"))
@@ -83,16 +83,19 @@ def facts_from_feed_item(item: Any) -> Optional[Dict[str, Any]]:
 
     优先用 recognition_json（完整 final_result，含 year/二级分类/海报等），
     老数据没有该列时回退到既有识别列。
+    tmdb_id 或 bgm_id 至少有一个才构成有效身份（AniBT 直填为 bgm 身份）。
     """
-    if not item or not getattr(item, "tmdb_id", None):
+    if not item or not (getattr(item, "tmdb_id", None) or getattr(item, "bgm_id", None)):
         return None
 
     snap = getattr(item, "recognition_json", None)
     raw: Dict[str, Any] = dict(snap) if isinstance(snap, dict) and snap else {}
 
     col = {
-        "tmdb_id": str(getattr(item, "tmdb_id")),
-        "title": getattr(item, "tmdb_title", None),
+        "tmdb_id": str(getattr(item, "tmdb_id")) if getattr(item, "tmdb_id", None) else None,
+        "bgm_id": getattr(item, "bgm_id", None),
+        "bgm_title": getattr(item, "bgm_title", None),
+        "title": getattr(item, "tmdb_title", None) or getattr(item, "bgm_title", None),
         "media_type": getattr(item, "media_type", None) or "tv",
         "season": getattr(item, "season", None),
         "episode": getattr(item, "episode", None),
@@ -158,6 +161,8 @@ def to_final_result(facts: Dict[str, Any], episode: Optional[int], filename: str
         "filename": filename,
         "title": facts.get("title") or "",
         "tmdb_id": str(facts.get("tmdb_id") or ""),
+        "bgm_id": str(facts.get("bgm_id") or ""),
+        "bgm_title": facts.get("bgm_title") or "",
         "year": facts.get("year"),
         "category": category,
         "secondary_category": facts.get("secondary_category"),

@@ -5,7 +5,7 @@ import json
 import asyncio
 
 from models import Subscription, SubscribedEpisode, Rule, DownloadHistory, SubscriptionTemplate
-from rss_core.subscription_manager import SubscriptionManager
+from rss_core.subscription_manager import SubscriptionManager, identity_condition
 from rss_core.manager import RssManager
 from search_service import run_subscription_fill
 from logger import log_audit
@@ -60,12 +60,15 @@ async def get_subscriptions(enabled_only: bool = False):
     async with db.session_scope():
         for sub in subs:
             sub_dict = sub.model_dump()
-            # 查询该订阅已推送的去重集数
-            if sub.media_type == "tv":
+            # 查询该订阅已推送的去重集数（tmdb 或 bgm 身份任一命中）
+            ident = identity_condition(sub.tmdb_id, getattr(sub, "bangumi_id", None))
+            if ident is None:
+                pushed = 0
+            elif sub.media_type == "tv":
                 stmt = (
                     select(SubscribedEpisode.season, SubscribedEpisode.episode)
                     .where(
-                        SubscribedEpisode.tmdb_id == sub.tmdb_id,
+                        ident,
                         SubscribedEpisode.media_type == "tv",
                         SubscribedEpisode.season == sub.season,
                     )
@@ -78,7 +81,7 @@ async def get_subscriptions(enabled_only: bool = False):
                 stmt = (
                     select(SubscribedEpisode.id)
                     .where(
-                        SubscribedEpisode.tmdb_id == sub.tmdb_id,
+                        ident,
                         SubscribedEpisode.media_type == "movie",
                     )
                     .limit(1)
@@ -92,8 +95,14 @@ async def get_subscriptions(enabled_only: bool = False):
 @router.post("/subscriptions", summary="保存/更新订阅任务")
 async def save_subscription(sub: Subscription):
     """
-    新增或修改追剧订阅任务，包含过滤条件、保存路径、TMDB ID 等。
+    新增或修改追剧订阅任务，包含过滤条件、保存路径、TMDB ID / Bangumi ID 等。
+    TMDB ID 与 Bangumi ID 至少填一个；仅填 Bangumi ID 时走 BGM 身份（季号锁定 1）。
     """
+    if not getattr(sub, "tmdb_id", None) and not getattr(sub, "bangumi_id", None):
+        raise HTTPException(status_code=400, detail="TMDB ID 与 Bangumi ID 至少填写一个")
+    if not getattr(sub, "tmdb_id", None) and getattr(sub, "bangumi_id", None):
+        # BGM 身份订阅：无季概念，季号锁定 1
+        sub.season = 1
     # Determine if it's a new subscription or update
     is_new = sub.id is None
     media_label = "剧集" if sub.media_type == "tv" else "电影"
@@ -190,7 +199,9 @@ async def get_subscribed_episodes(sub_id: int):
     async with db.session_scope():
         sub = await db.get(Subscription, sub_id)
         if not sub: return []
-        return await SubscriptionManager.get_downloaded_episodes(sub.tmdb_id, sub.media_type)
+        return await SubscriptionManager.get_downloaded_episodes(
+            sub.tmdb_id, sub.media_type, bgm_id=getattr(sub, "bangumi_id", None)
+        )
 
 @router.delete("/subscriptions/{sub_id}/episodes", summary="清空订阅下载记录")
 async def clear_subscribed_episodes(sub_id: int):
@@ -202,7 +213,10 @@ async def clear_subscribed_episodes(sub_id: int):
         if not sub:
             raise HTTPException(status_code=404, detail="订阅任务不存在")
         # 传入 sub.title 以便同时清理 download_history
-        await SubscriptionManager.clear_downloaded_episodes(sub.tmdb_id, sub.media_type, title=sub.title)
+        await SubscriptionManager.clear_downloaded_episodes(
+            sub.tmdb_id, sub.media_type, title=sub.title,
+            bgm_id=getattr(sub, "bangumi_id", None),
+        )
         return {"success": True, "message": f"已彻底清空作品 {sub.title} 的所有相关下载记录"}
 
 async def run_sub_fill_logic(sub: Subscription, logger_func=None, indexer: str = "all", task_id: str = None):

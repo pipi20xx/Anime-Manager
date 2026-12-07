@@ -18,11 +18,11 @@ def _file_size(file_entry: Dict[str, Any]) -> int:
 
 
 def _identity_key(facts: Optional[Dict[str, Any]]) -> Tuple:
-    """同一身份 = tmdb_id + season + episode 区间一致；facts 缺失视为一个独立身份。"""
+    """同一身份 = (tmdb_id 或 bgm_id) + season + episode 区间一致；facts 缺失视为一个独立身份。"""
     if not facts:
         return ("", None, None, None)
     return (
-        str(facts.get("tmdb_id") or ""),
+        str(facts.get("tmdb_id") or facts.get("bgm_id") or ""),
         facts.get("season"),
         facts.get("episode"),
         facts.get("end_episode"),

@@ -9,7 +9,7 @@
  * - TMDB 屏蔽管理
  * - 全局操作：全量刷新（触发所有源 RSS 抓取）、清空黑名单（识别缓存）
  */
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { subscriptionApi, clientsApi, api } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import TmdbBlocklistModal from './TmdbBlocklistModal.vue'
@@ -31,6 +31,22 @@ const syncing = ref(false)
 const showFeedModal = ref(false)
 const isNewFeed = ref(false)
 const feedForm = ref<any>({})
+
+// 来源类型
+const providerOptions = [
+  { label: '普通 RSS 源', value: 'generic' },
+  { label: 'AniBT 站点源', value: 'anibt' },
+]
+
+// AniBT 订阅地址预览（与后端 anibt/urls.py 同规则）
+const anibtUrl = computed(() => {
+  const bgm = feedForm.value.anibt_bgm_id
+  const slug = (feedForm.value.anibt_group_slug || '').trim()
+  if (!bgm) return 'https://anibt.net/rss/magnets.xml'
+  let u = `https://anibt.net/rss/anime.xml?bgmId=${bgm}`
+  if (slug) u += `&groupSlug=${encodeURIComponent(slug)}`
+  return u
+})
 
 // 订阅源详情弹窗
 const showItemsModal = ref(false)
@@ -76,6 +92,7 @@ async function openAddFeed() {
     parse_torrent_manifest: false,
     force_ai: await getGlobalFlag('force_ai', false),
     include_keywords: '', exclude_keywords: '',
+    provider: 'generic', anibt_bgm_id: null, anibt_group_slug: '',
   }
   showFeedModal.value = true
 }
@@ -86,6 +103,9 @@ async function openEditFeed(feed: any) {
   if (feedForm.value.for_subscription === undefined) feedForm.value.for_subscription = true
   if (feedForm.value.for_rules === undefined) feedForm.value.for_rules = true
   if (feedForm.value.anime_priority === undefined) feedForm.value.anime_priority = true
+  if (feedForm.value.provider === undefined || feedForm.value.provider === null) feedForm.value.provider = 'generic'
+  if (feedForm.value.anibt_bgm_id === undefined) feedForm.value.anibt_bgm_id = null
+  if (feedForm.value.anibt_group_slug === undefined) feedForm.value.anibt_group_slug = ''
   // 历史数据没有该字段（null）→ 用全局设置填充；保存后即成为该源的明确选择
   if (feedForm.value.force_ai === undefined || feedForm.value.force_ai === null) {
     feedForm.value.force_ai = await getGlobalFlag('force_ai', false)
@@ -95,7 +115,9 @@ async function openEditFeed(feed: any) {
 
 async function handleSaveFeed() {
   try {
-    await subscriptionApi.saveFeed({ ...feedForm.value })
+    const body = { ...feedForm.value }
+    if (body.provider === 'anibt') body.url = anibtUrl.value
+    await subscriptionApi.saveFeed(body)
     success('Feed 已保存')
     showFeedModal.value = false
     fetchFeeds()
@@ -175,6 +197,14 @@ defineExpose({ fetchFeeds })
               <span class="manage-card__info-value" :title="feed.url">{{ feed.url }}</span>
             </div>
             <div class="manage-card__info">
+              <span class="manage-card__info-label">来源类型</span>
+              <span class="manage-card__info-value">
+                <v-chip size="x-small" :color="feed.provider === 'anibt' ? 'info' : 'grey'" variant="tonal">
+                  {{ feed.provider === 'anibt' ? 'AniBT 站点源' : '普通 RSS 源' }}
+                </v-chip>
+              </span>
+            </div>
+            <div class="manage-card__info">
               <span class="manage-card__info-label">全局监控</span>
               <span class="manage-card__info-value">
                 <v-chip size="x-small" :color="feed.enabled !== false ? 'success' : 'grey'" variant="tonal">{{ feed.enabled !== false ? '已启用' : '未启用' }}</v-chip>
@@ -237,7 +267,46 @@ defineExpose({ fetchFeeds })
         <v-divider />
         <v-card-text class="pa-4">
           <v-text-field v-model="feedForm.title" label="订阅名称" placeholder="例如: 蜜柑 - 季度新番" variant="outlined" density="compact" class="mb-3" />
-          <v-text-field v-model="feedForm.url" label="RSS 地址" placeholder="支持 Mikan, Nyaa, Jackett 等标准 RSS 链接" variant="outlined" density="compact" class="mb-3" />
+          <v-select
+            v-model="feedForm.provider"
+            :items="providerOptions"
+            item-title="label"
+            item-value="value"
+            label="来源类型"
+            variant="outlined"
+            density="compact"
+            class="mb-3"
+          />
+          <template v-if="feedForm.provider === 'anibt'">
+            <v-text-field
+              v-model.number="feedForm.anibt_bgm_id"
+              type="number"
+              label="Bangumi ID（bgmId，留空 = 全局源）"
+              placeholder="例如: 614640"
+              variant="outlined"
+              density="compact"
+              class="mb-3"
+            />
+            <v-text-field
+              v-model="feedForm.anibt_group_slug"
+              label="字幕组标识（可选，留空 = 该番全部组）"
+              placeholder="例如: nix-raws"
+              variant="outlined"
+              density="compact"
+              class="mb-3"
+            />
+            <v-text-field
+              :model-value="anibtUrl"
+              label="RSS 地址（自动生成）"
+              readonly
+              variant="outlined"
+              density="compact"
+              class="mb-3"
+            />
+          </template>
+          <template v-else>
+            <v-text-field v-model="feedForm.url" label="RSS 地址" placeholder="支持 Mikan, Nyaa, Jackett 等标准 RSS 链接" variant="outlined" density="compact" class="mb-3" />
+          </template>
           <v-text-field v-model="feedForm.include_keywords" label="前置包含词 (可选)" variant="outlined" density="compact" class="mb-3" />
           <v-text-field v-model="feedForm.exclude_keywords" label="前置排除词 (可选)" variant="outlined" density="compact" class="mb-4" />
 

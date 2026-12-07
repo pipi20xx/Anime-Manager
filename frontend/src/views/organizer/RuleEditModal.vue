@@ -22,7 +22,7 @@ const emit = defineEmits<{
 }>()
 
 // 变量手册
-const variableGroups = [
+const variableGroups: { title: string; vars: Record<string, string>; note?: string }[] = [
   {
     title: '最终决策结果',
     vars: {
@@ -51,6 +51,14 @@ const variableGroups = [
       '{original_filename}': '原始文件名',
       '{path}': '原始路径',
     },
+  },
+  {
+    title: 'AniBT 站点直通（BGM 身份）',
+    vars: {
+      '{bgm_id}': 'Bangumi ID（条目身份，如 614640）',
+      '{bgm_title}': 'AniBT 站点标题（animeTitle）',
+    },
+    note: 'AniBT 条目整理时命中种子清单，直接复用推送时冻结的站点事实：{title} 与 {bgm_title} 相同，{season} 锁定 1，{year}/{tmdb_id} 为空；空值标签（如 [tmdbid=]、({year})）会自动清除。',
   },
   {
     title: '本地解析元数据',
@@ -211,6 +219,11 @@ function renderPattern(pattern: string, sample: any): string {
   map['{group}'] = map['{team}'] ?? ''
   map['{date}'] = map['{release_date}'] ?? ''
 
+  // 缺失变量给空值（与后端 Renamer 一致），避免 {bgm_id} 等原样漏进预览
+  for (const v of ['tmdb_id', 'bgm_id', 'bgm_title', 'year', 'season', 'episode', 'processed_name', 'filename', 'secondary_category']) {
+    map[`{${v}}`] = map[`{${v}}`] ?? ''
+  }
+
   let result = pattern
   for (const [k, v] of Object.entries(map)) {
     result = result.split(k).join(v)
@@ -218,6 +231,7 @@ function renderPattern(pattern: string, sample: any): string {
 
   // 路径清洗，与后端一致
   result = result.split('()').join('').split('[]').join('')
+  result = result.replace(/\[[^\]]*=\]/g, '')
   result = result.replace(/\s+-\s+-/g, ' - ')
   result = result.replace(/\[\s+\]/g, '')
   result = result.replace(/\(\s+\)/g, '')
@@ -284,6 +298,7 @@ const tvPreview = computed(() => renderPattern(props.ruleForm.tv_pattern, TV_SAM
               <div class="variable-manual">
                 <div v-for="group in variableGroups" :key="group.title" class="variable-section">
                   <div class="variable-section-title">{{ group.title }}</div>
+                  <div v-if="group.note" class="text-caption text-medium-emphasis mt-1">{{ group.note }}</div>
                   <v-row density="compact">
                     <v-col v-for="(desc, variable) in group.vars" :key="variable" cols="12" sm="6">
                       <div class="variable-item">

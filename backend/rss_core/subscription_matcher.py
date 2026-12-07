@@ -323,7 +323,8 @@ class SubscriptionMatcher:
         返回本次成功新识别的条目数量。
         """
         config = ConfigManager.get_config()
-        if not config.get("tmdb_api_key"): return 0
+        # AniBT 站点直填不依赖 TMDB key；其余来源仍需 TMDB key 才能联网识别
+        can_recognize = bool(config.get("tmdb_api_key"))
 
         global_anime_prio = config.get("anime_priority", True)
         bgm_prio = config.get("bangumi_priority", False)
@@ -370,8 +371,30 @@ class SubscriptionMatcher:
 
             if not db_item: continue
 
+            # AniBT 站点标签直填：站点事实为准（每次刷新幂等覆盖；首次填充才算“新识别”）
+            site_facts = entry.get('site_facts')
+            if site_facts:
+                first_fill = not db_item.recognition_done or not db_item.bgm_id
+                try:
+                    await RssManager.update_item_recognition(db_item.id, site_facts)
+                    if first_fill:
+                        recognized_count += 1
+                        if task_id:
+                            from task_history import log_task as _log_task
+                            await _log_task(
+                                task_id,
+                                f"🧩 AniBT 站点标签直填: {title} → {site_facts.get('bgm_title')} (BGM: {site_facts.get('bgm_id')})"
+                            )
+                except Exception as e:
+                    logger.error(f"AniBT 站点标签直填失败: {title} - {e}")
+                continue
+
             # 逻辑拆分
-            is_failed = db_item.recognition_done and (not db_item.tmdb_id or db_item.tmdb_id.lower() == "none")
+            is_failed = (
+                db_item.recognition_done
+                and (not db_item.tmdb_id or str(db_item.tmdb_id).lower() == "none")
+                and not db_item.bgm_id
+            )
             
             should_process = False
             if retry_failed:
@@ -380,6 +403,9 @@ class SubscriptionMatcher:
                 if not db_item.recognition_done: should_process = True
             
             if not should_process: continue
+
+            if not can_recognize:
+                continue
 
             try:
                 result, recog_logs = await MovieRecognizer.recognize_full(
@@ -619,9 +645,10 @@ class SubscriptionMatcher:
                 stmt = select(FeedItem).where(FeedItem.guid == guid)
                 db_item = await db.first(FeedItem, stmt)
                 
-                if db_item and db_item.tmdb_id:
+                if db_item and (db_item.tmdb_id or db_item.bgm_id):
                     item_data = {
                         "tmdb_id": db_item.tmdb_id,
+                        "bgm_id": db_item.bgm_id,
                         "tmdb_title": db_item.tmdb_title,
                         "title": db_item.title,
                         "media_type": db_item.media_type,
@@ -642,33 +669,32 @@ class SubscriptionMatcher:
                 else:
                     db_item = None
 
-            if not db_item or not db_item.tmdb_id:
+            if not db_item or not (db_item.tmdb_id or db_item.bgm_id):
                 continue
 
-            # TMDB 屏蔽回溯检查：识别阶段后才加入屏蔽的条目在这里补拦。
-            # 新识别条目已在 recognize_items 阶段写过 TmdbBlocked 历史，
-            # 会被上方 is_downloaded 拦下，通常不会走到这里。
-            if need_archive:
-                item_data["_archive"] = await SubscriptionMatcher.resolve_archive_features(
-                    str(db_item.tmdb_id), db_item.media_type, archive_cache
+            # TMDB 屏蔽回溯检查：仅 tmdb_id 存在时适用（bgm-only 条目不参与 TMDB 屏蔽）
+            if db_item.tmdb_id:
+                if need_archive:
+                    item_data["_archive"] = await SubscriptionMatcher.resolve_archive_features(
+                        str(db_item.tmdb_id), db_item.media_type, archive_cache
+                    )
+                _block_entry = SubscriptionMatcher.match_tmdb_block(
+                    block_map, global_blocks, str(db_item.tmdb_id), db_item.media_type, item_data
                 )
-            _block_entry = SubscriptionMatcher.match_tmdb_block(
-                block_map, global_blocks, str(db_item.tmdb_id), db_item.media_type, item_data
-            )
-            if _block_entry:
-                _hit_desc = SubscriptionMatcher.describe_block_hit(
-                    _block_entry, db_item.tmdb_title, db_item.tmdb_id, db_item.media_type,
-                    season=db_item.season, episode=db_item.episode
-                )
-                logger.debug(f"TMDB屏蔽列表命中(回溯): {_hit_desc} (RSS: {title})")
-                if task_id:
-                    await log_task(task_id, f"🚫 TMDB屏蔽列表命中 {_hit_desc}，标记已下载")
-                await SubscriptionMatcher.apply_tmdb_block(
-                    _block_entry, item_data, guid, title,
-                    feed_id=db_item.feed_id, description=entry.get('description')
-                )
-                skipped_count += 1
-                continue
+                if _block_entry:
+                    _hit_desc = SubscriptionMatcher.describe_block_hit(
+                        _block_entry, db_item.tmdb_title, db_item.tmdb_id, db_item.media_type,
+                        season=db_item.season, episode=db_item.episode
+                    )
+                    logger.debug(f"TMDB屏蔽列表命中(回溯): {_hit_desc} (RSS: {title})")
+                    if task_id:
+                        await log_task(task_id, f"🚫 TMDB屏蔽列表命中 {_hit_desc}，标记已下载")
+                    await SubscriptionMatcher.apply_tmdb_block(
+                        _block_entry, item_data, guid, title,
+                        feed_id=db_item.feed_id, description=entry.get('description')
+                    )
+                    skipped_count += 1
+                    continue
 
             current_feed_id = str(db_item.feed_id)
 
@@ -682,7 +708,8 @@ class SubscriptionMatcher:
                 feed_check_emby = feeds_cache[db_item.feed_id]
 
             recognition_data = {
-                "tmdb_id": db_item.tmdb_id, "title": db_item.tmdb_title,
+                "tmdb_id": db_item.tmdb_id, "bgm_id": db_item.bgm_id,
+                "title": db_item.tmdb_title,
                 "rss_title": title,
                 "category": "电影" if db_item.media_type == "movie" else "剧集",
                 "season": db_item.season, "episode": db_item.episode,
@@ -692,7 +719,8 @@ class SubscriptionMatcher:
                 "subtitle": db_item.subtitle, "platform": db_item.platform
             }
 
-            tmdb_id = str(db_item.tmdb_id)
+            tmdb_id = str(db_item.tmdb_id) if db_item.tmdb_id else None
+            bgm_id = str(db_item.bgm_id) if db_item.bgm_id else None
             m_type = db_item.media_type
             
             try:
@@ -710,7 +738,14 @@ class SubscriptionMatcher:
                     if current_feed_id not in target_ids:
                         continue
 
-                if str(sub.tmdb_id) == tmdb_id and sub.media_type == m_type:
+                matched_by = None
+                if sub.media_type == m_type:
+                    if sub.tmdb_id and tmdb_id and str(sub.tmdb_id) == tmdb_id:
+                        matched_by = "tmdb"
+                    elif sub.bangumi_id and bgm_id and str(sub.bangumi_id) == bgm_id:
+                        matched_by = "bgm"
+
+                if matched_by:
                     err = ""
                     if sub.media_type == "tv":
                         if episode is None: 
@@ -734,9 +769,9 @@ class SubscriptionMatcher:
                         current_score = SubscriptionMatcher._calculate_score(recognition_data, profile, rules_map)
                     
                     if sub.media_type == "tv":
-                        prev_record = await SubscriptionManager.get_episode_record(sub.tmdb_id, sub.media_type, season, episode)
+                        prev_record = await SubscriptionManager.get_episode_record(sub.tmdb_id, sub.media_type, season, episode, bgm_id=bgm_id)
                     else:
-                        prev_record = await SubscriptionManager.get_episode_record(sub.tmdb_id, sub.media_type, 0, 0)
+                        prev_record = await SubscriptionManager.get_episode_record(sub.tmdb_id, sub.media_type, 0, 0, bgm_id=bgm_id)
                         
                     if prev_record:
                         if profile and profile.upgrade_allowed:
@@ -769,8 +804,8 @@ class SubscriptionMatcher:
                         logger.info(f"订阅 '{sub.title}' 过滤未命中: {title} (原因: {filter_err})")
                         continue
 
-                    # Emby 库存在检查（受订阅源开关控制）
-                    if feed_check_emby:
+                    # Emby 库存在检查（受订阅源开关控制；仅 tmdb_id 存在时可查）
+                    if feed_check_emby and tmdb_id:
                         from emby_client import get_emby_client, EmbyAPIError
                         from emby_index_service import wrap_emby_with_index
                         emby_client = get_emby_client()
@@ -791,7 +826,8 @@ class SubscriptionMatcher:
                                     logger.info(f"订阅 '{sub.title}' Emby已存在，跳过下载: {title} S{season}E{episode}")
                                     await SubscriptionManager.add_subscribed_episode(
                                         sub.tmdb_id, sub.media_type, season, episode,
-                                        title=f"Emby库已存在: {title}"
+                                        title=f"Emby库已存在: {title}",
+                                        bgm_id=bgm_id
                                     )
                                     # 记录历史防止后续重复处理
                                     async with db.session_scope():
@@ -835,19 +871,22 @@ class SubscriptionMatcher:
                                     await SubscriptionManager.add_subscribed_episode(
                                         sub.tmdb_id, sub.media_type, season, ep_num, 
                                         title=title, info_hash=info_hash, 
-                                        quality_score=current_score, profile_id=sub.quality_profile_id
+                                        quality_score=current_score, profile_id=sub.quality_profile_id,
+                                        bgm_id=bgm_id
                                     )
                             else:
                                 await SubscriptionManager.add_subscribed_episode(
                                     sub.tmdb_id, sub.media_type, season, episode, 
                                     title=title, info_hash=info_hash,
-                                    quality_score=current_score, profile_id=sub.quality_profile_id
+                                    quality_score=current_score, profile_id=sub.quality_profile_id,
+                                    bgm_id=bgm_id
                                 )
                         else:
                             await SubscriptionManager.add_subscribed_episode(
                                 sub.tmdb_id, sub.media_type, 0, 0, 
                                 title=title, info_hash=info_hash,
-                                quality_score=current_score, profile_id=sub.quality_profile_id
+                                quality_score=current_score, profile_id=sub.quality_profile_id,
+                                bgm_id=bgm_id
                             )
                         
                         log_audit("订阅", action_log, f"订阅 '{sub.title}' 匹配并推送成功: {title} (Score: {current_score})")

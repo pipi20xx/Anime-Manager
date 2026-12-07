@@ -27,7 +27,10 @@ class RssDetector:
 
     @staticmethod
     async def parse_rss(rss_url: str) -> Tuple[List[Dict], Optional[str]]:
-        """解析 RSS 链接，返回条目列表和错误信息"""
+        """解析 RSS 链接，返回条目列表和错误信息。
+
+        AniBT 站点源（anibt.net）走结构化标签解析，其余走通用 feedparser 解析。
+        """
         from config_manager import ConfigManager
         
         proxy = ConfigManager.get_proxy("rss")
@@ -37,6 +40,10 @@ class RssDetector:
                 resp.raise_for_status()
                 content = resp.content
             
+            if "anibt.net" in rss_url.lower():
+                from anibt import parse_entries as parse_anibt_entries
+                return parse_anibt_entries(content), None
+
             parsed = feedparser.parse(content)
             entries = []
             

@@ -575,13 +575,13 @@ class FileProcessor:
             
             final = result_data.get("final_result", {})
             
-            if not final.get("tmdb_id") and not pure_move:
+            if not final.get("tmdb_id") and not final.get("bgm_id") and not pure_move:
                 logger.info(f"✨ [整理] 识别失败: {v_file}")
-                await FileProcessor._log_detail(task_id, f"❌ 识别失败: 无 TMDB ID", "ERROR")
+                await FileProcessor._log_detail(task_id, f"❌ 识别失败: 无 TMDB/BGM 身份", "ERROR")
                 if recog_task_id:
                     try:
-                        await _rt_log_task(recog_task_id, f"❌ 识别失败: 无 TMDB ID", "ERROR")
-                        await _finish_task(recog_task_id, "error", stats={"errors": 1, "message": "识别失败 (无 TMDB ID)"})
+                        await _rt_log_task(recog_task_id, f"❌ 识别失败: 无 TMDB/BGM 身份", "ERROR")
+                        await _finish_task(recog_task_id, "error", stats={"errors": 1, "message": "识别失败 (无 TMDB/BGM 身份)"})
                     except Exception:
                         pass
                 if not dry_run:
@@ -589,7 +589,7 @@ class FileProcessor:
                     history = OrganizeHistory(
                         source_path=v_path, filename=v_file,
                         source_via=source_via, target_via=target_via,
-                        status="failed", message="识别失败 (无 TMDB ID)",
+                        status="failed", message="识别失败 (无 TMDB/BGM 身份)",
                         action_type=action_type,
                         rule_id=task.get("rule_id"),
                         source_dir=task.get("source_dir"),
@@ -604,21 +604,25 @@ class FileProcessor:
                     )
                     await FileProcessor._save_history_force(history)
                     
-                    await notification_manager.notify_organize_failed(v_path, "识别失败 (无法获取 TMDB ID)")
+                    await notification_manager.notify_organize_failed(v_path, "识别失败 (无法获取 TMDB/BGM 身份)")
                     
-                return [{"type": "skip", "skip_type": "recognition_failed", "source": v_path, "reason": "识别失败 (无 TMDB ID)"}]
+                return [{"type": "skip", "skip_type": "recognition_failed", "source": v_path, "reason": "识别失败 (无 TMDB/BGM 身份)"}]
 
             if not pure_move:
                 _cat = final.get("category") or "未知"
                 _ep_info = f" S{final.get('season','-')}E{final.get('episode','-')}" if _cat == "剧集" else ""
+                _is_bgm_only = bool(final.get("bgm_id") and not final.get("tmdb_id"))
+                _id_kind = "BGM" if _is_bgm_only else "TMDB"
+                _id_label = final.get("bgm_id") if _is_bgm_only else final.get("tmdb_id")
                 if used_manifest:
                     _m = result_data.get("_manifest_match_method") or ""
                     _tag = f"·{_m}" if _m else ""
-                    logger.info(f"✨ [整理] 识别(种子清单复用{_tag}): {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
-                    await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功（种子清单复用{_tag}，跳过联网识别）: {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+                    _suffix = "·BGM 直通" if _is_bgm_only else ""
+                    logger.info(f"✨ [整理] 识别(种子清单复用{_tag}{_suffix}): {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {_id_kind}: {_id_label})")
+                    await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功（种子清单复用{_tag}{_suffix}，跳过联网识别）: {final['title']} | {_cat}{_ep_info} (ID: {_id_kind}: {_id_label})")
                 else:
-                    logger.info(f"✨ [整理] 识别(常规): {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
-                    await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功: {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+                    logger.info(f"✨ [整理] 识别(常规): {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {_id_kind}: {_id_label})")
+                    await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功: {final['title']} | {_cat}{_ep_info} (ID: {_id_kind}: {_id_label})")
 
             # 识别基础信息（各收口点的 stats 公共部分）
             recog_stats_base = {

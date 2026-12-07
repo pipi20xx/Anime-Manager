@@ -31,6 +31,11 @@ class RssManager:
 
     @staticmethod
     async def save_feed(feed_data: Feed) -> Feed:
+        # AniBT 站点源：url 留空时按 bgmId/groupSlug 自动生成订阅地址
+        if getattr(feed_data, "provider", "generic") == "anibt" and not getattr(feed_data, "url", None):
+            from anibt import resolve_feed_url
+            feed_data.url = resolve_feed_url(feed_data)
+
         async with db.session_scope():
             if feed_data.id:
                 db_feed = await db.get(Feed, feed_data.id)
@@ -227,6 +232,8 @@ class RssManager:
                     "link": entry['link'],
                     "description": entry.get('description'),
                     "pub_date": entry.get('pub_date'),
+                    "bgm_id": entry.get('bgm_id'),
+                    "bgm_title": entry.get('bgm_title'),
                     "created_at": datetime.now()
                 })
                 
@@ -235,7 +242,7 @@ class RssManager:
 
     @staticmethod
     async def update_item_recognition(item_id: int, recognition_data: Dict[str, Any]):
-        """更新条目的识别信息"""
+        """更新条目的识别信息（含 AniBT 站点直填的 bgm 身份）。"""
         async with db.session_scope():
             item = await db.get(FeedItem, item_id)
             if item:
@@ -243,6 +250,11 @@ class RssManager:
                 # Fix: Ensure empty string or None is stored as None/empty, not "None" string
                 item.tmdb_id = str(t_id) if t_id else None
                 item.tmdb_title = recognition_data.get("title")
+
+                # BGM 一等身份：AniBT 站点直填时写入 bgm_id/bgm_title
+                item.bgm_id = recognition_data.get("bgm_id")
+                item.bgm_title = recognition_data.get("bgm_title")
+
                 item.media_type = "movie" if recognition_data.get("category") == "电影" else "tv"
                 item.season = recognition_data.get("season")
                 item.episode = str(recognition_data.get("episode")) if recognition_data.get("episode") is not None else None

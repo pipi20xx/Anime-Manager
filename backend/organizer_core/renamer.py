@@ -95,6 +95,14 @@ class Renamer:
         replacements["{group}"] = replacements.get("{team}", "")
         replacements["{date}"] = replacements.get("{release_date}", "")
 
+        # 模板里可能引用但当前 final_result 没有的变量，统一给空值，避免原文泄漏进路径
+        # （例如 TMDB 识别结果没有 bgm_id，AniBT 直通结果没有 tmdb_id）
+        for _var in (
+            "tmdb_id", "bgm_id", "bgm_title", "year", "season", "episode",
+            "processed_name", "filename", "secondary_category",
+        ):
+            replacements.setdefault(f"{{{_var}}}", "")
+
         # 3. 执行替换
         result = pattern
         for key, value in replacements.items():
@@ -102,6 +110,8 @@ class Renamer:
 
         # 4. 路径清洗
         result = result.replace("()", "").replace("[]", "")
+        # 空值标签 [xxx=] 一并清除（如 AniBT 条目渲染 [tmdbid=]）
+        result = re.sub(r"\[[^\[\]]*=\]", "", result)
         result = re.sub(r'\s+-\s+-', ' - ', result)
         result = re.sub(r'\[\s+\]', '', result) 
         result = re.sub(r'\(\s+\)', '', result)

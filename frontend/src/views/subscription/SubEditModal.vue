@@ -190,16 +190,32 @@ async function fetchBangumiInfo(bgmid: string) {
   try {
     const data = await bangumiApi.getSubject(bgmid)
     bangumiName.value = data?.title || ''
+    if (data?.title && !form.title) form.title = data.title
     if (data?.total_episodes > 0 && (form.end_episode === 0 || props.isNew)) {
       form.end_episode = data.total_episodes
     }
   } catch { bangumiName.value = '条目未找到' }
 }
 
+function onBangumiBlur() {
+  if (form.bangumi_id) fetchBangumiInfo(form.bangumi_id)
+  else bangumiName.value = ''
+}
+
 function handleSave() {
-  if (!form.tmdb_id || !form.title) { warning('请先选择或输入 TMDB ID 和标题'); return }
+  const hasTmdb = !!String(form.tmdb_id || '').trim()
+  const hasBgm = !!String(form.bangumi_id || '').trim()
+  if ((!hasTmdb && !hasBgm) || !form.title) {
+    warning('请填写 TMDB ID 或 Bangumi ID，并填写标题')
+    return
+  }
   const payload = { ...form }
-  payload.season = parseInt(String(payload.season)) || 0
+  if (!hasTmdb) {
+    payload.tmdb_id = ''
+    payload.season = 1 // BGM 身份：无季概念，锁定 1
+  } else {
+    payload.season = parseInt(String(payload.season)) || 0
+  }
   payload.start_episode = parseInt(String(payload.start_episode)) || 0
   payload.end_episode = parseInt(String(payload.end_episode)) || 0
   if (Array.isArray(payload.target_feeds)) {
@@ -235,12 +251,12 @@ function handleSave() {
         </div>
 
         <v-row density="compact">
-          <v-col cols="12" sm="6"><v-text-field v-model="form.tmdb_id" label="TMDB ID" variant="outlined" density="compact" /></v-col>
+          <v-col cols="12" sm="6"><v-text-field v-model="form.tmdb_id" label="TMDB ID（与 Bangumi ID 二选一）" variant="outlined" density="compact" /></v-col>
           <v-col cols="12" sm="6">
             <v-select v-model="form.media_type" label="媒体类型" :items="[{ title: '剧集', value: 'tv' }, { title: '电影', value: 'movie' }]" variant="outlined" density="compact" />
           </v-col>
           <v-col cols="12" sm="6">
-            <v-text-field v-model="form.bangumi_id" label="Bangumi ID" variant="outlined" density="compact">
+            <v-text-field v-model="form.bangumi_id" label="Bangumi ID（仅 BGM 追更可只填此项）" variant="outlined" density="compact" @blur="onBangumiBlur">
               <template #details><div v-if="bangumiName" class="text-primary text-caption font-weight-bold mt-1">📺 {{ bangumiName }}</div></template>
             </v-text-field>
           </v-col>

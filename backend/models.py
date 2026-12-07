@@ -77,6 +77,10 @@ class Feed(SQLModel, table=True):
     parse_torrent_manifest: bool = Field(default=False) # 是否在推送后解析种子文件清单并写入 torrent_manifest（仅直链种子生效，磁力链跳过）
     include_keywords: Optional[str] = None # 前置包含词
     exclude_keywords: Optional[str] = None # 前置排除词
+    # 来源类型：generic=普通 RSS 源；anibt=AniBT 站点源（结构化标签直填，跳过识别）
+    provider: str = Field(default="generic")
+    anibt_bgm_id: Optional[int] = Field(default=None)  # Bangumi ID；留空 = 全局源 /rss/magnets.xml
+    anibt_group_slug: Optional[str] = None  # 字幕组标识；留空 = 该番全部组
     last_update: Optional[datetime] = None
 
 class Rule(SQLModel, table=True):
@@ -122,6 +126,9 @@ class FeedItem(SQLModel, table=True):
     video_effect: Optional[str] = Field(default=None)
     subtitle: Optional[str] = Field(default=None)
     platform: Optional[str] = Field(default=None)
+    # BGM 一等身份：AniBT 站点标签直填时写入，无 tmdb_id 时作为身份与重命名依据
+    bgm_id: Optional[int] = Field(default=None, index=True)
+    bgm_title: Optional[str] = None
     # 完整识别结果快照（final_result），供 torrent_manifest 复用冻结事实（year/二级分类/海报等列外字段）
     recognition_json: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(get_json_type()))
     recognition_done: bool = Field(default=False)
@@ -209,7 +216,8 @@ class Subscription(SQLModel, table=True):
     __table_args__ = {"schema": get_public_schema()}
     __admin_name__ = "媒体订阅"
     id: Optional[int] = Field(default=None, primary_key=True)
-    tmdb_id: str = Field(index=True)
+    # tmdb_id 允许为空字符串：仅 Bangumi ID 的订阅（AniBT/bgm 身份）以 bangumi_id 为身份键
+    tmdb_id: str = Field(default="", index=True)
     media_type: str = Field(default="tv")
     title: str
     year: Optional[str] = None
@@ -279,6 +287,7 @@ class SubscribedEpisode(SQLModel, table=True):
     __table_args__ = {"schema": get_public_schema()}
     id: Optional[int] = Field(default=None, primary_key=True)
     tmdb_id: str = Field(index=True)
+    bgm_id: Optional[str] = Field(default=None, index=True)  # BGM 身份键（AniBT 直填，无 tmdb 时参与去重/洗版）
     media_type: str = Field(default="tv", index=True)
     season: int
     episode: int

@@ -75,48 +75,68 @@ async def refresh_all_feeds():
             proxy_log = f" (使用代理: {proxy})" if proxy else ""
             await log_task(task_id, f"🔄 刷新: {feed_name}{proxy_log}")
             
+            from anibt import resolve_feed_url, parse_entries as parse_anibt_entries, PROVIDER as ANIBT_PROVIDER
+
+            feed_url = resolve_feed_url(feed) or feed.url
             async with httpx.AsyncClient(proxy=proxy, timeout=30.0, follow_redirects=True) as client:
-                resp = await client.get(feed.url)
+                resp = await client.get(feed_url)
                 resp.raise_for_status()
                 content = resp.content
 
-            parsed_feed = feedparser.parse(content)
-            
-            entries = []
-            filtered_count = 0
-            raw_count = len(parsed_feed.entries)
-            
-            for entry in parsed_feed.entries:
-                item_title = entry.get('title', 'No Title')
-                
-                if not Matcher.check_match(
-                    item_title, 
-                    feed.include_keywords, 
-                    feed.exclude_keywords, 
-                    False
-                ):
-                    filtered_count += 1
-                    continue
+            if getattr(feed, 'provider', 'generic') == ANIBT_PROVIDER:
+                # AniBT 站点源：结构化标签解析（含 site_facts），不经过 feedparser
+                raw_entries = parse_anibt_entries(content)
+                raw_count = len(raw_entries)
+                entries = []
+                filtered_count = 0
+                for raw in raw_entries:
+                    if not Matcher.check_match(
+                        raw['title'],
+                        feed.include_keywords,
+                        feed.exclude_keywords,
+                        False
+                    ):
+                        filtered_count += 1
+                        continue
+                    entries.append(raw)
+            else:
+                parsed_feed = feedparser.parse(content)
 
-                link = entry.get('link', '')
-                for enc in entry.get('enclosures', []):
-                    if enc.get('href'):
-                        link = enc.get('href')
-                        break
-                
-                raw_guid = entry.get('id', link)
-                fallback_link = None
-                if raw_guid and raw_guid.startswith('http') and '.torrent' in raw_guid:
-                    fallback_link = raw_guid
-                
-                entries.append({
-                    'title': item_title,
-                    'link': link,
-                    'fallback_link': fallback_link,
-                    'description': entry.get('summary', entry.get('description', '')),
-                    'guid': normalize_guid(raw_guid),
-                    'pub_date': entry.get('published', entry.get('updated', ''))
-                })
+                entries = []
+                filtered_count = 0
+                raw_count = len(parsed_feed.entries)
+
+                for entry in parsed_feed.entries:
+                    item_title = entry.get('title', 'No Title')
+
+                    if not Matcher.check_match(
+                        item_title, 
+                        feed.include_keywords, 
+                        feed.exclude_keywords, 
+                        False
+                    ):
+                        filtered_count += 1
+                        continue
+
+                    link = entry.get('link', '')
+                    for enc in entry.get('enclosures', []):
+                        if enc.get('href'):
+                            link = enc.get('href')
+                            break
+                    
+                    raw_guid = entry.get('id', link)
+                    fallback_link = None
+                    if raw_guid and raw_guid.startswith('http') and '.torrent' in raw_guid:
+                        fallback_link = raw_guid
+                    
+                    entries.append({
+                        'title': item_title,
+                        'link': link,
+                        'fallback_link': fallback_link,
+                        'description': entry.get('summary', entry.get('description', '')),
+                        'guid': normalize_guid(raw_guid),
+                        'pub_date': entry.get('published', entry.get('updated', ''))
+                    })
             
             await RssManager.save_feed_items(feed.id, entries)
             total_new_items += len(entries)
@@ -147,9 +167,9 @@ async def refresh_all_feeds():
                 logger.debug(f"源 {feed_name} 已禁用规则匹配，跳过。")
             
         except Exception as e:
-            logger.error(f"刷新源 {feed.url} 失败: {e}")
-            log_audit("RSS", "刷新失败", f"源 '{feed.title or feed.url}' 刷新出错", level="ERROR")
-            await log_task(task_id, f"❌ 刷新失败: {feed.title or feed.url}", "ERROR")
+            logger.error(f"刷新源 {getattr(feed, 'url', None) or feed.title} 失败: {e}")
+            log_audit("RSS", "刷新失败", f"源 '{feed.title or getattr(feed, 'url', None)}' 刷新出错", level="ERROR")
+            await log_task(task_id, f"❌ 刷新失败: {feed.title or getattr(feed, 'url', None)}", "ERROR")
 
     await log_task(task_id, f"🏁 完成，共处理 {total_new_items} 个条目")
     

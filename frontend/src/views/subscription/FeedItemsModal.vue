@@ -249,6 +249,7 @@ async function handleClearHistory() {
                   {{ item.is_downloaded ? '已下载' : '未下载' }}
                 </MetaTag>
                 <span v-if="item.tmdb_title" class="text-caption font-weight-bold text-truncate flex-grow-1 min-width-0">🎯 {{ item.tmdb_title }}</span>
+                <span v-else-if="item.bgm_title" class="text-caption font-weight-bold text-truncate flex-grow-1 min-width-0">🧩 {{ item.bgm_title }}</span>
               </div>
               <span class="text-caption text-medium-emphasis flex-shrink-0 font-mono">#{{ index + 1 }}</span>
             </div>
@@ -270,6 +271,12 @@ async function handleClearHistory() {
               <!-- 识别结果标签 -->
               <template v-if="item.recognition_done && item.tmdb_id">
                 <MetaTag label="TMDB ID" :href="getTmdbUrl(item)" target="_blank" class="meta-tag meta-tag--tmdb">ID: {{ item.tmdb_id }}</MetaTag>
+                <MetaTag label="媒体类型" class="meta-tag meta-tag--type">{{ getMediaTypeLabel(item.media_type) }}</MetaTag>
+                <MetaTag v-if="item.media_type === 'tv'" label="季集" class="meta-tag meta-tag--season">S{{ item.season || 1 }} E{{ item.episode || '-' }}</MetaTag>
+              </template>
+              <template v-else-if="item.recognition_done && item.bgm_id">
+                <MetaTag label="BGM ID" class="meta-tag meta-tag--tmdb">ID: {{ item.bgm_id }}</MetaTag>
+                <MetaTag v-if="item.bgm_title" label="站点标题" class="meta-tag meta-tag--type">{{ item.bgm_title }}</MetaTag>
                 <MetaTag label="媒体类型" class="meta-tag meta-tag--type">{{ getMediaTypeLabel(item.media_type) }}</MetaTag>
                 <MetaTag v-if="item.media_type === 'tv'" label="季集" class="meta-tag meta-tag--season">S{{ item.season || 1 }} E{{ item.episode || '-' }}</MetaTag>
               </template>
