@@ -372,6 +372,7 @@ class FixTitlesRequest(BaseModel):
     ids: Optional[List[int]] = Field(None, description="指定记录 ID 列表，为空则修复全部")
     q: Optional[str] = Field(None, description="关键词搜索筛选")
     tmdb_id: Optional[str] = Field(None, description="按 TMDB ID 筛选")
+    bgm_id: Optional[int] = Field(None, description="按 BGM ID 筛选")
     media_type: Optional[str] = Field(None, description="按媒体类型筛选 (tv/movie)")
     season: Optional[int] = Field(None, description="按季号筛选")
     team: Optional[str] = Field(None, description="按制作组筛选")
@@ -397,6 +398,8 @@ async def fix_titles(request: FixTitlesRequest):
             filters.append(FileHash.id.in_(request.ids))
         if request.tmdb_id:
             filters.append(FileHash.tmdb_id == request.tmdb_id)
+        if request.bgm_id is not None:
+            filters.append(FileHash.bgm_id == request.bgm_id)
         if request.media_type:
             filters.append(FileHash.media_type == request.media_type)
         if request.season is not None:
@@ -558,6 +561,8 @@ async def re_recognize_file_hashes(request: FixTitlesRequest):
             filters.append(FileHash.id.in_(request.ids))
         if request.tmdb_id:
             filters.append(FileHash.tmdb_id == request.tmdb_id)
+        if request.bgm_id is not None:
+            filters.append(FileHash.bgm_id == request.bgm_id)
         if request.media_type:
             filters.append(FileHash.media_type == request.media_type)
         if request.season is not None:

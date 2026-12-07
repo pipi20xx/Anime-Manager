@@ -13,6 +13,7 @@ export const fileHashApi = {
   getList: (params?: {
     q?: string
     tmdb_id?: string
+    bgm_id?: number
     media_type?: string
     season?: number
     team?: string
@@ -69,6 +70,7 @@ export const fileHashApi = {
     ids?: number[]
     q?: string
     tmdb_id?: string
+    bgm_id?: number
     media_type?: string
     season?: number
     team?: string
@@ -80,6 +82,7 @@ export const fileHashApi = {
     ids?: number[]
     q?: string
     tmdb_id?: string
+    bgm_id?: number
     media_type?: string
     season?: number
     team?: string
