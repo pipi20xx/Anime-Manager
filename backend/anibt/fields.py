@@ -308,11 +308,13 @@ def _apply_season_rollover(episode: Optional[str], season_episodes: Optional[int
 def build_site_facts(
     meta: Dict[str, Any],
     season_episodes: Optional[int] = None,
+    season_year: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """把 AniBT 条目元数据构造成 final_result 形状的站点事实。
 
     身份不完整（缺 bgmId）时返回 None，由调用方回退常规识别。
-    season_episodes 为 AniBT 季度目录缓存中的本季总集数，用于跨季组号的自动回卷。
+    season_episodes 为 AniBT 季度目录缓存中的本季总集数，用于跨季组号的自动回卷；
+    season_year 为季度目录缓存中的年份，用于重命名模板 {year} 填充。
     """
     bgm_id = _int_or_none(meta.get("bgm_id"))
     if bgm_id is None:
@@ -339,6 +341,7 @@ def build_site_facts(
         "category": "剧集",
         # bgmId 身份没有季概念，季号锁定为 1
         "season": 1,
+        "year": str(season_year) if season_year else None,
         "episode": episode,
         # 区间/合集由 normalize_facts 拆分（"13-24" -> episode=13/end_episode=24/is_batch）
         "is_batch": bool(episode and "-" in episode),

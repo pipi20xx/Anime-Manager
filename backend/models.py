@@ -721,12 +721,13 @@ class BangumiRawCache(SQLModel, table=True):
     fetched_at: datetime = Field(default_factory=datetime.now)
 
 class AnibtSeasonCache(SQLModel, table=True):
-    """AniBT 季度目录缓存：bgmId → 本季总集数（用于组号跨季时的自动集号回卷）。"""
+    """AniBT 季度目录缓存：bgmId → 本季总集数/年份（用于跨季集号回卷与 year 填充）。"""
     __tablename__ = "anibt_season_cache"
     __table_args__ = {"schema": get_public_schema()}
     __admin_name__ = "AniBT 季度目录缓存"
     bgm_id: int = Field(primary_key=True, index=True)
     episodes: Optional[int] = None
+    year: Optional[int] = None
     season_label: Optional[str] = None
     title: Optional[str] = None
     fetched_at: datetime = Field(default_factory=datetime.now)

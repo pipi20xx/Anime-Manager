@@ -1,16 +1,19 @@
 """AniBT 季度目录缓存。
 
 数据来源：GET https://anibt.net/api/seasons/anime
-返回结构：data.byWeekday[].animes[]，每个条目含 bgmId 与 episodes（本季总集数）。
+返回结构：data.byWeekday[].animes[]，每个条目含 bgmId、episodes（本季总集数）、
+seasonYear、seasonLabel、premiereDate 等。
 
-用途：AniBT RSS 条目带的是“发布组连续编号”（如跨季时 49-60），而本季实际是 1-12。
-用本季总集数做自动回卷：组号 > 本季总集数时，本地集号 = ((组号-1) % 本季总集数) + 1。
+用途：
+1. 集号自动回卷：AniBT RSS 条目带“发布组连续编号”（如跨季时 49-60），
+   用本季总集数回卷：组号 > 本季总集数时，本地集号 = ((组号-1) % 本季总集数) + 1；
+2. year 填充：AniBT 条目本身没有年份，重命名模板里的 {year} 用这里的 seasonYear。
 
-缓存策略：拉一次写表，默认 12 小时过期；失败沿用旧缓存（返回空映射时调用方按原集号处理）。
+缓存策略：拉一次写表，默认 7 天过期；失败沿用旧缓存（返回空映射时调用方按原样处理）。
 """
 import logging
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 import httpx
 from sqlmodel import select
@@ -31,14 +34,27 @@ async def _fetch_raw() -> Optional[dict]:
         return resp.json()
 
 
-def _extract_mapping(data: Optional[dict]) -> Dict[int, int]:
-    """从季度 API 响应提取 {bgm_id: episodes}。"""
+def _rows_to_catalog(rows) -> Dict[int, Dict[str, Any]]:
+    catalog: Dict[int, Dict[str, Any]] = {}
+    for r in rows:
+        if r.episodes:
+            catalog[r.bgm_id] = {
+                "episodes": r.episodes,
+                "year": r.year,
+                "season_label": r.season_label,
+                "title": r.title,
+            }
+    return catalog
+
+
+def _extract_catalog(data: Optional[dict]) -> Dict[int, Dict[str, Any]]:
+    """从季度 API 响应提取 {bgm_id: {episodes, year, season_label, title}}。"""
     if not isinstance(data, dict):
         return {}
     payload = data.get("data")
     if not isinstance(payload, dict):
         return {}
-    mapping: Dict[int, int] = {}
+    catalog: Dict[int, Dict[str, Any]] = {}
     for day in (payload.get("byWeekday") or []):
         if not isinstance(day, dict):
             continue
@@ -50,14 +66,27 @@ def _extract_mapping(data: Optional[dict]) -> Dict[int, int]:
                 eps = anime.get("episodes")
                 if bgm is None or not eps:
                     continue
-                mapping[int(bgm)] = int(eps)
+                year = anime.get("seasonYear")
+                title_obj = anime.get("title") or {}
+                title = (
+                    title_obj.get("chinese")
+                    or title_obj.get("primary")
+                    or title_obj.get("english")
+                    or title_obj.get("japanese")
+                )
+                catalog[int(bgm)] = {
+                    "episodes": int(eps),
+                    "year": int(year) if year is not None else None,
+                    "season_label": anime.get("seasonLabel"),
+                    "title": title,
+                }
             except (TypeError, ValueError):
                 continue
-    return mapping
+    return catalog
 
 
-async def ensure_catalog(force: bool = False, max_age: int = DEFAULT_TTL_SECONDS) -> Dict[int, int]:
-    """返回 {bgm_id: episodes}。
+async def ensure_catalog(force: bool = False, max_age: int = DEFAULT_TTL_SECONDS) -> Dict[int, Dict[str, Any]]:
+    """返回 {bgm_id: {episodes, year, season_label, title}}。
 
     - 缓存存在且未过期 → 直接读库；
     - 过期/为空 → 拉取季度 API 并写库；
@@ -71,24 +100,27 @@ async def ensure_catalog(force: bool = False, max_age: int = DEFAULT_TTL_SECONDS
         if rows and not force:
             newest = max((r.fetched_at for r in rows if r.fetched_at), default=None)
             if newest is not None and (now - newest).total_seconds() < max_age:
-                return {r.bgm_id: r.episodes for r in rows if r.episodes}
+                return _rows_to_catalog(rows)
 
         data = await _fetch_raw()
-        mapping = _extract_mapping(data)
-        if not mapping:
+        catalog = _extract_catalog(data)
+        if not catalog:
             return {}
 
         async with db.session_scope():
-            for bgm, eps in mapping.items():
+            for bgm, info in catalog.items():
                 row = await db.get(AnibtSeasonCache, bgm)
                 if row is None:
                     row = AnibtSeasonCache(bgm_id=bgm)
-                row.episodes = eps
+                row.episodes = info.get("episodes")
+                row.year = info.get("year")
+                row.season_label = info.get("season_label")
+                row.title = info.get("title")
                 row.fetched_at = now
                 await db.save(row, audit=False)
 
-        logger.info(f"[anibt] 季度目录已更新：{len(mapping)} 个条目")
-        return mapping
+        logger.info(f"[anibt] 季度目录已更新：{len(catalog)} 个条目")
+        return catalog
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[anibt] 季度目录拉取失败（沿用原集号）: {exc}")
         return {}
