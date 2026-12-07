@@ -11,7 +11,7 @@ import { ref, reactive, computed, watch } from 'vue'
 import { subscriptionApi, clientsApi } from '@/api'
 import { api } from '@/api/client'
 import { useNotification, useConfirm } from '@/composables'
-import { FieldConditionSelect, DialogTitle } from '@/components/common'
+import { FieldConditionsFields, DialogTitle } from '@/components/common'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
 
 // ---------- 下载目录浏览选择 ----------
@@ -19,16 +19,10 @@ const showFolderBrowser = ref(false)
 const openFolderBrowser = () => { showFolderBrowser.value = true }
 const onFolderSelected = (path: string) => { form.save_path = path }
 
-// 匹配字段: key 为 form 上的 filter_* 属性, field 为规范值选项字段名
-const filterFields = [
-  { key: 'filter_res', field: 'resolution', label: '分辨率' },
-  { key: 'filter_team', field: 'team', label: '制作组' },
-  { key: 'filter_source', field: 'source', label: '介质来源' },
-  { key: 'filter_codec', field: 'video_encode', label: '视频编码' },
-  { key: 'filter_audio', field: 'audio_encode', label: '音频编码' },
-  { key: 'filter_sub', field: 'subtitle', label: '字幕语言' },
-  { key: 'filter_effect', field: 'video_effect', label: '视频特效' },
-  { key: 'filter_platform', field: 'platform', label: '发布平台' },
+// 匹配字段 key 列表（用于套用/并入预设；渲染由共用组件 FieldConditionsFields 完成）
+const filterKeys = [
+  'filter_res', 'filter_team', 'filter_source', 'filter_codec',
+  'filter_audio', 'filter_sub', 'filter_effect', 'filter_platform',
 ]
 
 const props = defineProps<{
@@ -142,7 +136,7 @@ function applyPreset(id: number | null | undefined) {
   if (!id) return
   const t: any = templates.value.find((x: any) => x.id === id)
   if (!t) return
-  for (const f of filterFields) (form as any)[f.key] = t[f.key] || ''
+  for (const key of filterKeys) (form as any)[key] = t[key] || ''
   form.include_keywords = t.include_keywords || ''
   form.exclude_keywords = t.exclude_keywords || ''
   form.quality_profile_id = t.quality_profile_id ?? null
@@ -190,8 +184,8 @@ function openEdit(task: any) {
   if (tid) {
     const t: any = templates.value.find((x: any) => x.id === tid)
     if (t) {
-      for (const f of filterFields) {
-        if (!(form as any)[f.key]) (form as any)[f.key] = t[f.key] || ''
+      for (const key of filterKeys) {
+        if (!(form as any)[key]) (form as any)[key] = t[key] || ''
       }
       if (!form.include_keywords) form.include_keywords = t.include_keywords || ''
       if (!form.exclude_keywords) form.exclude_keywords = t.exclude_keywords || ''
@@ -479,13 +473,8 @@ function formatDateTime(dateStr: string | null): string {
             </div>
           </div>
 
-          <!-- ② 匹配条件 -->
-          <div class="text-subtitle-2 font-weight-medium mb-2">匹配条件</div>
-          <v-row density="compact">
-            <v-col v-for="f in filterFields" :key="f.key" cols="6">
-              <FieldConditionSelect v-model="(form as any)[f.key]" :field="f.field" :label="f.label" />
-            </v-col>
-          </v-row>
+          <!-- ② 匹配条件（标题由共用组件渲染） -->
+          <FieldConditionsFields :form="form" />
 
           <v-row density="compact">
             <v-col cols="12"><v-text-field v-model="form.include_keywords" label="必须包含" variant="outlined" density="compact" placeholder="包含这些关键词才下载" /></v-col>

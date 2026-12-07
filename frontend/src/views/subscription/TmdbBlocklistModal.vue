@@ -7,7 +7,8 @@ import { ref, computed, watch, reactive } from 'vue'
 import { subscriptionApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import { useMappingCache } from '@/composables/useDataCenter'
-import { DialogTitle, FieldConditionSelect, ArchiveCriteriaFields } from '@/components/common'
+import { DialogTitle, FieldConditionsFields, ArchiveCriteriaFields } from '@/components/common'
+import { SPEC_FIELD_LABELS } from '@/components/common/fieldConditions'
 
 const props = defineProps<{
   show: boolean
@@ -47,16 +48,8 @@ function mediaTypeLabel(t: string) {
 }
 
 // 匹配条件字段：与订阅表单（SubEditModal）同一套字段与措辞，键同 field_match.FIELD_MATCH_STRATEGY
-const CONDITION_FIELDS = [
-  { key: 'resolution', label: '分辨率' },
-  { key: 'team', label: '制作组' },
-  { key: 'source', label: '介质来源' },
-  { key: 'video_encode', label: '视频编码' },
-  { key: 'audio_encode', label: '音频编码' },
-  { key: 'subtitle', label: '字幕语言' },
-  { key: 'video_effect', label: '视频特效' },
-  { key: 'platform', label: '发布平台' },
-]
+const CONDITION_FIELDS = ['resolution', 'team', 'source', 'video_encode', 'audio_encode', 'subtitle', 'video_effect', 'platform']
+  .map(key => ({ key, label: SPEC_FIELD_LABELS[key] }))
 
 // 档案级条件展示（键同二级分类规则 criteria；值经映射缓存翻译为名称）
 const ARCHIVE_FIELDS: { key: string; label: string; map?: 'genres' | 'companies' | 'keywords' | 'countries' | 'languages' }[] = [
@@ -289,13 +282,13 @@ async function removeBlockItem(id: number) {
           档案（流派/公司等）缺失时按条件不满足处理，因此反向匹配下会被拦下。
         </div>
 
-        <!-- 匹配条件：弹框较窄，一行一个 -->
-        <div class="text-subtitle-2 font-weight-medium mb-2 mt-3">匹配条件</div>
-        <v-row density="compact">
-          <v-col v-for="f in CONDITION_FIELDS" :key="f.key" cols="12">
-            <FieldConditionSelect v-model="(blockForm as any)[f.key]" :field="f.key" :label="f.label" />
-          </v-col>
-        </v-row>
+        <!-- 匹配条件：弹框较窄，一行一个（复用共用组件，标题由组件渲染） -->
+        <FieldConditionsFields
+          :form="blockForm"
+          :fields="CONDITION_FIELDS.map(f => ({ key: f.key, field: f.key, label: f.label }))"
+          :cols="1"
+          class="mt-3"
+        />
 
         <!-- 档案条件：按作品 TMDB 档案匹配（标题由共用组件统一渲染） -->
         <div class="mt-4">

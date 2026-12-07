@@ -10,7 +10,7 @@ import { ref, reactive, watch } from 'vue'
 import { subscriptionApi, clientsApi } from '@/api'
 import { api } from '@/api/client'
 import { useNotification, useConfirm } from '@/composables'
-import { FieldConditionSelect, DialogTitle } from '@/components/common'
+import { FieldConditionsFields, DialogTitle } from '@/components/common'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
 
 // ---------- 下载目录浏览选择 ----------
@@ -18,17 +18,7 @@ const showFolderBrowser = ref(false)
 const openFolderBrowser = () => { showFolderBrowser.value = true }
 const onFolderSelected = (path: string) => { editModel.save_path = path }
 
-// 匹配字段: key 为 editModel 上的 filter_* 属性, field 为规范值选项字段名
-const filterFields = [
-  { key: 'filter_res', field: 'resolution', label: '分辨率' },
-  { key: 'filter_team', field: 'team', label: '制作组' },
-  { key: 'filter_source', field: 'source', label: '介质来源' },
-  { key: 'filter_codec', field: 'video_encode', label: '视频编码' },
-  { key: 'filter_audio', field: 'audio_encode', label: '音频编码' },
-  { key: 'filter_sub', field: 'subtitle', label: '字幕语言' },
-  { key: 'filter_effect', field: 'video_effect', label: '视频特效' },
-  { key: 'filter_platform', field: 'platform', label: '发布平台' },
-]
+// 匹配字段由共用组件 FieldConditionsFields 渲染
 
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{ (e: 'update:show', v: boolean): void }>()
@@ -225,12 +215,9 @@ async function setDefault(row: any) {
 
           <v-divider class="my-3" />
 
-          <!-- ② 匹配条件 -->
-          <div class="text-subtitle-2 font-weight-medium mb-2">匹配条件</div>
+          <!-- ② 匹配条件（标题由共用组件渲染） -->
+          <FieldConditionsFields :form="editModel" />
           <v-row density="compact">
-            <v-col v-for="f in filterFields" :key="f.key" cols="6">
-              <FieldConditionSelect v-model="(editModel as any)[f.key]" :field="f.field" :label="f.label" />
-            </v-col>
             <v-col cols="12"><v-text-field v-model="editModel.include_keywords" label="必须包含" placeholder="包含这些关键词才下载" variant="outlined" density="compact" /></v-col>
             <v-col cols="12"><v-text-field v-model="editModel.exclude_keywords" label="排除关键词" placeholder="包含这些关键词则跳过" variant="outlined" density="compact" /></v-col>
           </v-row>

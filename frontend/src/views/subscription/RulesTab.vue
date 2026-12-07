@@ -13,7 +13,7 @@ import { subscriptionApi, clientsApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import DownloadHistoryModal from './DownloadHistoryModal.vue'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { EmptyState, DialogTitle, FieldConditionsFields } from '@/components/common'
 
 defineOptions({ name: 'RulesTab' })
 
@@ -96,6 +96,8 @@ async function openAddRule() {
     name: '', enabled: true, must_contain: '', must_not_contain: '',
     use_regex: false, target_feeds: '', target_client_id: '', save_path: '',
     category: '', tags: '', paused: false,
+    filter_res: '', filter_team: '', filter_source: '', filter_codec: '',
+    filter_audio: '', filter_sub: '', filter_effect: '', filter_platform: '',
   }
   ruleSelectedFeedIds.value = []
   showRuleModal.value = true
@@ -245,6 +247,9 @@ defineExpose({ fetchRules })
           </div>
           <v-textarea v-model="ruleForm.must_contain" label="包含关键词" placeholder="普通模式: 空格=且, |=或" variant="outlined" density="compact" rows="2" auto-grow class="mb-3" />
           <v-text-field v-model="ruleForm.must_not_contain" label="排除关键词" placeholder="用 | 分隔" variant="outlined" density="compact" class="mb-3" />
+
+          <!-- 匹配条件（识别字段，标题由共用组件渲染） -->
+          <FieldConditionsFields :form="ruleForm" class="mb-3" />
           <v-select v-model="ruleSelectedFeedIds" label="监控订阅源" placeholder="留空则监控所有" :items="feeds.map(f => ({ title: f.title || f.url, value: String(f.id) }))" multiple chips clearable variant="outlined" density="compact" class="mb-3" />
           <v-select v-model="ruleForm.target_client_id" label="下载客户端" placeholder="留空则使用默认客户端" :items="clients.map(c => ({ title: c.name, value: c.id }))" clearable variant="outlined" density="compact" class="mb-3" />
           <v-text-field

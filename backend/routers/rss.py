@@ -583,11 +583,24 @@ async def preview_rule(rule_config: dict):
     根据当前的规则配置，在现有的识别缓存中模拟匹配，返回预测会下载的条目列表。
     """
     from rss_core.matcher import Matcher
+    from rss_core.field_match import check_conditions
     
     must_contain = rule_config.get('must_contain', '')
     must_not_contain = rule_config.get('must_not_contain', '')
     use_regex = rule_config.get('use_regex', False)
     target_feeds = rule_config.get('target_feeds', '')
+
+    # 识别字段条件（与下载规则编辑弹窗同一套字段）
+    _field_map = {
+        "filter_res": "resolution", "filter_team": "team", "filter_source": "source",
+        "filter_codec": "video_encode", "filter_audio": "audio_encode", "filter_sub": "subtitle",
+        "filter_effect": "video_effect", "filter_platform": "platform",
+    }
+    field_conds = {
+        field: rule_config.get(key)
+        for key, field in _field_map.items()
+        if rule_config.get(key)
+    }
     
     async with db.session_scope():
         # 1. Map Feed IDs to Titles
@@ -609,6 +622,14 @@ async def preview_rule(rule_config: dict):
         matches = []
         for item in items:
             if Matcher.check_match(item.title, must_contain, must_not_contain, use_regex):
+                if field_conds:
+                    item_meta = {
+                        "resolution": item.resolution, "team": item.team, "source": item.source,
+                        "video_encode": item.video_encode, "audio_encode": item.audio_encode,
+                        "video_effect": item.video_effect, "subtitle": item.subtitle, "platform": item.platform,
+                    }
+                    if not check_conditions(field_conds, item_meta):
+                        continue
                 # Check history for preview
                 h_stmt = select(DownloadHistory).where(DownloadHistory.guid == item.guid)
                 is_downloaded = await db.first(DownloadHistory, h_stmt) is not None

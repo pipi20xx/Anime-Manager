@@ -9,7 +9,8 @@
 import { ref, computed, watch } from 'vue'
 import { api } from '@/api/client'
 import { useNotification, useConfirm } from '@/composables'
-import { FieldConditionSelect, DialogTitle } from '@/components/common'
+import { FieldConditionsFields, DialogTitle } from '@/components/common'
+import { SPEC_FIELD_LABELS } from '@/components/common/fieldConditions'
 
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{ (e: 'update:show', v: boolean): void }>()
@@ -30,9 +31,7 @@ const showProfileEdit = ref(false)
 const currentProfile = ref<any>({ name: '', rules_config: [], upgrade_allowed: false, cutoff_score: 0 })
 
 const conditionLabels: Record<string, string> = {
-  resolution: '分辨率', source: '介质来源', video_encode: '视频编码',
-  video_effect: '视频特效', audio_encode: '音频编码', subtitle: '字幕语言',
-  platform: '发布平台', team: '制作组',
+  ...SPEC_FIELD_LABELS,
   must_contain: '必须包含', must_not_contain: '不能包含',
 }
 
@@ -309,11 +308,11 @@ function getConditions(rule: any) {
         <v-divider />
         <v-card-text class="pa-4">
           <v-text-field v-model="currentRule.name" label="规则名称" placeholder="例如: 4K HDR 优先" variant="outlined" density="compact" class="mb-3" />
-          <div class="text-subtitle-2 font-weight-medium mb-2">匹配条件 (留空表示不限制)</div>
+          <FieldConditionsFields
+            :form="currentRule.conditions"
+            :fields="conditionFields.map(f => ({ key: f, field: f, label: conditionLabels[f] }))"
+          />
           <v-row density="compact">
-            <v-col v-for="f in conditionFields" :key="f" cols="12" sm="6">
-              <FieldConditionSelect v-model="currentRule.conditions[f]" :field="f" :label="conditionLabels[f]" />
-            </v-col>
             <v-col cols="12"><v-text-field v-model="currentRule.conditions.must_contain" label="必须包含" placeholder="包含这些关键词 (支持正则)" variant="outlined" density="compact" /></v-col>
             <v-col cols="12"><v-text-field v-model="currentRule.conditions.must_not_contain" label="不能包含" placeholder="包含这些关键词则排除 (支持正则)" variant="outlined" density="compact" /></v-col>
           </v-row>

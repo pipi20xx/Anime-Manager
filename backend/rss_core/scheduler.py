@@ -13,6 +13,7 @@ from models import Feed, FeedItem, Rule, DownloadHistory, Blacklist, SubscribedE
 from rss_core.manager import RssManager
 from rss_core.subscription_manager import SubscriptionManager
 from rss_core.subscription_matcher import SubscriptionMatcher
+from rss_core.field_match import check_conditions
 from .matcher import Matcher
 from logger import log_audit
 from notification import notification_manager
@@ -30,6 +31,28 @@ def normalize_guid(guid: str) -> str:
         import hashlib
         return hashlib.md5(guid.encode()).hexdigest()
     return guid
+
+
+# 下载规则的识别字段条件（键为 Rule.filter_*，值为识别字段名，与 field_match 对齐）
+RULE_FIELD_MAP = {
+    "filter_res": "resolution",
+    "filter_team": "team",
+    "filter_source": "source",
+    "filter_codec": "video_encode",
+    "filter_audio": "audio_encode",
+    "filter_sub": "subtitle",
+    "filter_effect": "video_effect",
+    "filter_platform": "platform",
+}
+
+
+def rule_field_conditions(rule) -> Dict[str, Any]:
+    """提取规则里填写的识别字段条件；全部留空返回 {}。"""
+    return {
+        field: getattr(rule, key)
+        for key, field in RULE_FIELD_MAP.items()
+        if getattr(rule, key)
+    }
 
 async def clear_rss_cache() -> int:
     """清空 RSS 订阅项缓存 (FeedItem)，返回删除条数。作为独立定时任务由调度器触发。"""
@@ -213,45 +236,49 @@ async def run_auto_match_for_feed(feed_id: int, entries: List[Dict], task_id: st
         # 档案级条件：轮内档案特征缓存（无条目用到时零开销）
         need_archive = SubscriptionMatcher.blocklist_needs_archive(block_map, global_blocks)
         archive_cache: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        # 是否有规则配置了识别字段条件（需要按条目读取识别字段）
+        need_fields = any(rule_field_conditions(r) for r in enabled_rules)
 
         for entry in check_list:
             guid = entry['guid']
             entry_title = entry.get('title')
 
-            # TMDB 屏蔽回溯检查：识别/订阅阶段之后才加入屏蔽的条目在这里补拦。
-            # 新识别条目已写过 TmdbBlocked 历史，下方 is_downloaded 本就会跳过；
-            # 带规格条件（如制作组）的屏蔽条目只拦满足条件的资源，其余照常匹配规则。
-            # 全局条件条目（含反向匹配）也要走这里，不能只看精确表是否为空。
-            if block_map or global_blocks:
+            # 一次性取条目识别字段（TMDB 屏蔽回溯与规则字段匹配共用）
+            _fi = None
+            _fi_meta = None
+            if block_map or global_blocks or need_fields:
                 _fi = await db.first(FeedItem, select(FeedItem).where(FeedItem.guid == guid))
-                if _fi and _fi.tmdb_id:
+                if _fi:
                     _fi_meta = {
                         "season": _fi.season, "episode": _fi.episode,
                         "resolution": _fi.resolution, "team": _fi.team, "source": _fi.source,
                         "video_encode": _fi.video_encode, "audio_encode": _fi.audio_encode,
                         "video_effect": _fi.video_effect, "subtitle": _fi.subtitle, "platform": _fi.platform,
                     }
-                    if need_archive:
-                        _fi_meta["_archive"] = await SubscriptionMatcher.resolve_archive_features(
-                            str(_fi.tmdb_id), _fi.media_type, archive_cache
-                        )
-                    _block_entry = SubscriptionMatcher.match_tmdb_block(
-                        block_map, global_blocks, str(_fi.tmdb_id), _fi.media_type, _fi_meta
+
+            # TMDB 屏蔽回溯检查（仅 tmdb_id 存在且配置了屏蔽时适用）
+            if _fi and _fi.tmdb_id and (block_map or global_blocks):
+                if need_archive:
+                    _fi_meta["_archive"] = await SubscriptionMatcher.resolve_archive_features(
+                        str(_fi.tmdb_id), _fi.media_type, archive_cache
                     )
-                    if _block_entry:
-                        _hit_desc = SubscriptionMatcher.describe_block_hit(
-                            _block_entry, _fi.tmdb_title, _fi.tmdb_id, _fi.media_type,
-                            season=_fi.season, episode=_fi.episode
-                        )
-                        logger.info(f"TMDB屏蔽列表命中: {_hit_desc} (RSS: {entry_title})")
-                        if task_id:
-                            await log_task(task_id, f"🚫 TMDB屏蔽列表命中 {_hit_desc}，跳过规则匹配: {entry_title}")
-                        await SubscriptionMatcher.apply_tmdb_block(
-                            _block_entry, _fi_meta, guid, entry_title,
-                            feed_id=feed_id, description=entry.get('description')
-                        )
-                        skipped_count += 1
-                        continue
+                _block_entry = SubscriptionMatcher.match_tmdb_block(
+                    block_map, global_blocks, str(_fi.tmdb_id), _fi.media_type, _fi_meta
+                )
+                if _block_entry:
+                    _hit_desc = SubscriptionMatcher.describe_block_hit(
+                        _block_entry, _fi.tmdb_title, _fi.tmdb_id, _fi.media_type,
+                        season=_fi.season, episode=_fi.episode
+                    )
+                    logger.info(f"TMDB屏蔽列表命中: {_hit_desc} (RSS: {entry_title})")
+                    if task_id:
+                        await log_task(task_id, f"🚫 TMDB屏蔽列表命中 {_hit_desc}，跳过规则匹配: {entry_title}")
+                    await SubscriptionMatcher.apply_tmdb_block(
+                        _block_entry, _fi_meta, guid, entry_title,
+                        feed_id=feed_id, description=entry.get('description')
+                    )
+                    skipped_count += 1
+                    continue
 
             is_new_for_any_rule = False
             for rule in enabled_rules:
@@ -265,7 +292,15 @@ async def run_auto_match_for_feed(feed_id: int, entries: List[Dict], task_id: st
                     if str(feed_id) not in target_ids:
                         continue
                 
-                if Matcher.check_match(entry_title, rule.must_contain, rule.must_not_contain, rule.use_regex):
+                title_ok = Matcher.check_match(entry_title, rule.must_contain, rule.must_not_contain, rule.use_regex)
+                if title_ok:
+                    conds = rule_field_conditions(rule)
+                    if conds and _fi_meta is not None:
+                        title_ok = check_conditions(conds, _fi_meta)
+                    elif conds:
+                        title_ok = False
+
+                if title_ok:
                     logger.info(f"匹配成功: [{rule.name}] -> {entry_title}")
                     success, info_hash, error_msg = await Matcher.download(entry, rule, task_id=task_id, feed_id=feed_id)
                     if success:

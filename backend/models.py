@@ -93,6 +93,15 @@ class Rule(SQLModel, table=True):
     must_contain: Optional[str] = None
     must_not_contain: Optional[str] = None
     use_regex: bool = Field(default=False)
+    # 识别字段匹配条件（与追剧订阅同一套 8 字段语义；留空=不限制）
+    filter_res: Optional[str] = None
+    filter_team: Optional[str] = None
+    filter_source: Optional[str] = None
+    filter_codec: Optional[str] = None
+    filter_audio: Optional[str] = None
+    filter_sub: Optional[str] = None
+    filter_effect: Optional[str] = None
+    filter_platform: Optional[str] = None
     target_feeds: Optional[str] = None 
     target_client_id: Optional[str] = None
     save_path: Optional[str] = None

@@ -6,7 +6,7 @@ import { api } from '@/api/client'
  *
  * 数据来自 GET /api/priority/field-options:
  * - 封闭字段与识别端归一化输出同源 (recognition_engine/field_options.py)
- * - team 从已识别的 feed_items 按频次自动聚合
+ * - team 为开放字段：内置制作组字典 + AniBT 字幕组目录缓存 + 已识别 feed_items 按频次聚合
  * 模块级缓存, 多个弹窗共享一份, 不重复请求。
  */
 const options = ref<Record<string, string[]>>({})

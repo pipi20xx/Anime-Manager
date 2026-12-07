@@ -2,11 +2,12 @@ from fastapi import APIRouter, HTTPException, Query
 from typing import List, Dict, Any, Optional
 from sqlmodel import select, func, col
 
-from models import FilterRule, QualityProfile, Subscription, FeedItem
+from models import FilterRule, QualityProfile, Subscription, FeedItem, AnibtGroupCache
 from database import db
 from logger import log_audit
 from rss_core.field_options import get_static_options
 from rss_core.rule_presets import get_rule_presets
+from recognition_engine.builtin_group_loader import BuiltinGroupLoader
 
 router = APIRouter(tags=["洗版规则管理"])
 
@@ -18,9 +19,12 @@ router = APIRouter(tags=["洗版规则管理"])
 async def get_field_options():
     """
     封闭字段返回识别端归一化的规范值 (与 tag_extractor 输出同源),
-    team 为开放字段, 从已识别的 feed_items 中按出现频次聚合。
+    team 为开放字段，合并三部分（去重）：
+    1) 内置制作组字典；2) AniBT 字幕组目录缓存；3) 已识别 feed_items 按频次聚合。
     """
     options = get_static_options()
+
+    builtin_groups = sorted(BuiltinGroupLoader.get_builtin_groups())
 
     async with db.session_scope():
         stmt = (
@@ -31,7 +35,19 @@ async def get_field_options():
             .limit(100)
         )
         rows = (await db.execute(stmt)).all()
-    options["team"] = [r[0] for r in rows]
+        anibt_rows = await db.all(AnibtGroupCache)
+
+    aggregated = [r[0] for r in rows if r[0]]
+    anibt_names = sorted(r.name for r in anibt_rows if r.name)
+
+    seen = set()
+    team_options = []
+    for name in builtin_groups + anibt_names + aggregated:
+        if name and name not in seen:
+            seen.add(name)
+            team_options.append(name)
+
+    options["team"] = team_options
     return options
 
 @router.get("/priority/rule-presets", summary="获取内置基础规则预设")
