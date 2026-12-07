@@ -45,9 +45,18 @@ async def list_events(
 
 
 @router.get("/stats", summary="获取联动记录统计")
-async def event_stats():
-    """状态分布 + 今日总数/今日失败数。"""
-    return await ledger.get_stats()
+async def event_stats(
+    status: str = Query(None, description="按状态筛选"),
+    source: str = Query(None, description="按来源筛选"),
+    search: str = Query(None, description="按路径关键词筛选"),
+    start_time: str = Query(None, description="起始时间 ISO 格式"),
+    end_time: str = Query(None, description="结束时间 ISO 格式"),
+):
+    """状态分布 + 今日总数/今日失败数（与列表筛选条件一致，随页面筛选联动）。"""
+    return await ledger.get_stats(
+        status=status, source=source, search=search,
+        start_time=_parse_dt(start_time), end_time=_parse_dt(end_time),
+    )
 
 
 @router.get("/{event_id}", summary="获取联动记录详情")

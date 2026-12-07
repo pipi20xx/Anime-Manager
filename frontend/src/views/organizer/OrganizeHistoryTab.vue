@@ -53,8 +53,11 @@ const historyStatChips = computed(() => {
 })
 
 async function fetchHistoryStats() {
+  // 统计随当前筛选联动；「最近 N 条」只是分页口径，不计入统计筛选
+  const params = buildFilterParams()
+  delete params.top
   try {
-    historyStats.value = await organizerApi.getHistoryStats()
+    historyStats.value = await organizerApi.getHistoryStats(params)
   } catch {
     /* 统计失败不打断列表 */
   }

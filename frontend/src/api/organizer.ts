@@ -106,9 +106,9 @@ startBackground: (body: any, opts?: { dry_run?: boolean }) =>
   getHistory: (params?: { page?: number; page_size?: number; status?: string; search?: string; days?: number; start_date?: string; end_date?: string }) =>
     api.get<{ items: any[]; total: number; page: number; page_size: number }>('/api/organize/history', { params }),
 
-  /** 获取整理历史统计（状态分布 + 今日新增/今日失败） */
-  getHistoryStats: () =>
-    api.get<any>('/api/organize/history/stats'),
+  /** 获取整理历史统计（状态分布 + 今日新增/今日失败，支持与列表一致的状态/搜索/时间筛选） */
+  getHistoryStats: (params?: { status?: string; search?: string; days?: number; start_date?: string; end_date?: string }) =>
+    api.get<{ by_status: Record<string, number>; total: number; today_total: number; today_failed: number }>('/api/organize/history/stats', { params }),
 
   /** 删除单条整理历史 */
   deleteHistory: (historyId: number, deleteFile = false) =>

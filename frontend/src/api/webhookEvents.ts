@@ -43,8 +43,14 @@ export const webhookEventsApi = {
     parent_id?: number
   }) => api.get<any>('/api/linkage_events', { params }),
 
-  /** 获取统计信息（状态分布 + 今日） */
-  stats: () => api.get<WebhookEventStats>('/api/linkage_events/stats'),
+  /** 获取统计信息（状态分布 + 今日，支持与列表一致的状态/来源/搜索/时间筛选） */
+  stats: (params?: {
+    status?: string
+    source?: string
+    search?: string
+    start_time?: string
+    end_time?: string
+  }) => api.get<WebhookEventStats>('/api/linkage_events/stats', { params }),
 
   /** 获取单条记录详情 */
   get: (id: number) => api.get<WebhookEvent>(`/api/linkage_events/${id}`),

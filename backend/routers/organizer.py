@@ -739,34 +739,51 @@ async def get_organize_history(
         }
 
 @router.get("/api/organize/history/stats", summary="获取整理历史统计")
-async def get_organize_history_stats():
+async def get_organize_history_stats(
+    status: str = Query(None),
+    search: str = Query(None),
+    days: int = Query(None, ge=1, le=3650),
+    start_date: str = Query(None),
+    end_date: str = Query(None),
+):
     """
     整理历史统计：状态分布（成功/失败/跳过）+ 总数 + 今日新增/今日失败。
+    支持与列表一致的状态/搜索/时间筛选，统计随页面筛选联动。
     """
     from database import db
     from models import OrganizeHistory
     from sqlmodel import select, func
 
     async with db.session_scope():
-        result = await db.session.execute(
-            select(OrganizeHistory.status, func.count(OrganizeHistory.id)).group_by(OrganizeHistory.status)
-        )
+        grouped = select(OrganizeHistory.status, func.count(OrganizeHistory.id)).group_by(OrganizeHistory.status)
+        grouped = _apply_history_filters(grouped, status, search, days, start_date, end_date)
+        result = await db.session.execute(grouped)
         by_status = {s: c for s, c in result.all()}
 
+        # 「今日」统计同样落在当前筛选范围内
         today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        today_result = await db.session.execute(
-            select(func.count(OrganizeHistory.id)).where(OrganizeHistory.processed_at >= today_start)
+        today_base = _apply_history_filters(
+            select(OrganizeHistory.id), status, search, days, start_date, end_date
         )
-        today_total = today_result.scalar() or 0
-        today_failed_result = await db.session.execute(
-            select(func.count(OrganizeHistory.id)).where(
-                OrganizeHistory.processed_at >= today_start, OrganizeHistory.status == "failed")
-        )
+        today_total = (await db.session.execute(
+            select(func.count()).select_from(
+                today_base.where(OrganizeHistory.processed_at >= today_start).subquery()
+            )
+        )).scalar() or 0
+        today_failed = (await db.session.execute(
+            select(func.count()).select_from(
+                today_base.where(
+                    OrganizeHistory.processed_at >= today_start,
+                    OrganizeHistory.status == "failed",
+                ).subquery()
+            )
+        )).scalar() or 0
+
         return {
             "by_status": by_status,
             "total": sum(by_status.values()),
             "today_total": today_total,
-            "today_failed": today_failed_result.scalar() or 0,
+            "today_failed": today_failed,
         }
 
 @router.delete("/api/organize/history/clear", summary="清空整理历史")

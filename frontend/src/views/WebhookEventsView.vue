@@ -129,7 +129,7 @@ async function replayFiltered() {
 // --- 列表加载 ---
 async function fetchStats() {
   try {
-    stats.value = await webhookEventsApi.stats()
+    stats.value = await webhookEventsApi.stats(buildFilterParams())
   } catch {
     /* 统计失败不打断列表 */
   }

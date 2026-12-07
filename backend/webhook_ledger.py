@@ -269,28 +269,43 @@ async def count_events(status: str = None, source: str = None, search: str = Non
         return result.scalar() or 0
 
 
-async def get_stats() -> Dict[str, Any]:
-    """状态分布统计 + 今日新增。"""
+async def get_stats(status: str = None, source: str = None, search: str = None,
+                    start_time: datetime = None, end_time: datetime = None) -> Dict[str, Any]:
+    """状态分布统计 + 今日新增（支持与列表一致的筛选，随页面筛选联动）。"""
     async with db.session_scope(force_new=True):
-        result = await db.session.execute(
-            select(WebhookEvent.status, func.count(WebhookEvent.id)).group_by(WebhookEvent.status)
+        grouped = _apply_filters(
+            select(WebhookEvent.status, func.count(WebhookEvent.id)).group_by(WebhookEvent.status),
+            status=status, source=source, search=search,
+            start_time=start_time, end_time=end_time,
         )
+        result = await db.session.execute(grouped)
         by_status = {s: c for s, c in result.all()}
 
+        # 「今日」统计同样落在当前筛选范围内
         today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        today_result = await db.session.execute(
-            select(func.count(WebhookEvent.id)).where(WebhookEvent.first_seen_at >= today_start)
+        today_base = _apply_filters(
+            select(WebhookEvent.id), status=status, source=source, search=search,
+            start_time=start_time, end_time=end_time,
         )
-        today_total = today_result.scalar() or 0
-        today_failed_result = await db.session.execute(
-            select(func.count(WebhookEvent.id)).where(
-                WebhookEvent.first_seen_at >= today_start, WebhookEvent.status == "failed")
-        )
+        today_total = (await db.session.execute(
+            select(func.count()).select_from(
+                today_base.where(WebhookEvent.first_seen_at >= today_start).subquery()
+            )
+        )).scalar() or 0
+        today_failed = (await db.session.execute(
+            select(func.count()).select_from(
+                today_base.where(
+                    WebhookEvent.first_seen_at >= today_start,
+                    WebhookEvent.status == "failed",
+                ).subquery()
+            )
+        )).scalar() or 0
+
         return {
             "by_status": by_status,
             "total": sum(by_status.values()),
             "today_total": today_total,
-            "today_failed": today_failed_result.scalar() or 0,
+            "today_failed": today_failed,
         }
 
 
