@@ -326,6 +326,25 @@ class FileProcessor:
         return None
 
     @staticmethod
+    async def _file_size_for_match(v_path: str, task: Dict[str, Any], source_via: str) -> Optional[int]:
+        """清单兜底匹配前取文件大小：本地直接 stat，CD2 通过 gRPC 取云端大小；取不到返回 None。"""
+        if source_via != "cd2":
+            try:
+                if os.path.exists(v_path):
+                    return os.path.getsize(v_path)
+            except OSError:
+                return None
+            return None
+
+        try:
+            client = FileProcessor._resolve_cd2_client(v_path, task.get("cd2_client_id"), "cd2")
+            if client:
+                return await asyncio.to_thread(client._file_browser.get_cloud_file_size, v_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"获取 CD2 文件大小失败（跳过大小校验）: {exc}")
+        return None
+
+    @staticmethod
     async def _calculate_hash_for(v_path: str, task: Dict[str, Any], source_via: str, task_id: str = None) -> Optional[HashResult]:
         """
         统一哈希计算入口：本地源读磁盘，云源通过 CD2 下载接口流式计算（不落盘）。
@@ -510,7 +529,10 @@ class FileProcessor:
                 used_manifest = False
             else:
                 # [torrent_manifest] 优先复用 RSS 阶段冻结的识别事实；开关关/未命中一律回退原识别
-                manifest_hit = await TorrentManifestResolver.resolve(v_path, task)
+                v_size = None
+                if task.get("use_recognized_manifest"):
+                    v_size = await FileProcessor._file_size_for_match(v_path, task, source_via)
+                manifest_hit = await TorrentManifestResolver.resolve(v_path, task, v_size=v_size)
                 if manifest_hit:
                     result_data, recog_logs = manifest_hit
                     used_manifest = True
