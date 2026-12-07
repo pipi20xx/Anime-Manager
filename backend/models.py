@@ -74,6 +74,7 @@ class Feed(SQLModel, table=True):
     force_ai: Optional[bool] = Field(default=None)  # 强制 AI 识别该源条目；None = 从未设置过（跟随全局）
     check_emby_exists: bool = Field(default=False) # 检查 Emby 库是否存在
     batch_enhance: bool = Field(default=False)     # 是否启用副标题合集提取
+    parse_torrent_manifest: bool = Field(default=False) # 是否在推送后解析种子文件清单并写入 torrent_manifest（仅直链种子生效，磁力链跳过）
     include_keywords: Optional[str] = None # 前置包含词
     exclude_keywords: Optional[str] = None # 前置排除词
     last_update: Optional[datetime] = None
@@ -121,6 +122,8 @@ class FeedItem(SQLModel, table=True):
     video_effect: Optional[str] = Field(default=None)
     subtitle: Optional[str] = Field(default=None)
     platform: Optional[str] = Field(default=None)
+    # 完整识别结果快照（final_result），供 torrent_manifest 复用冻结事实（year/二级分类/海报等列外字段）
+    recognition_json: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(get_json_type()))
     recognition_done: bool = Field(default=False)
 
 class DownloadHistory(SQLModel, table=True):
@@ -139,6 +142,32 @@ class DownloadHistory(SQLModel, table=True):
     fail_reason: Optional[str] = None  # 失败原因
     created_at: datetime = Field(default_factory=datetime.now)
     updated_at: datetime = Field(default_factory=datetime.now)
+
+class TorrentManifest(SQLModel, table=True):
+    """种子清单与冻结识别事实（RSS 推送时写入，整理时按开关复用）。
+
+    数据来源完全不依赖 qB：文件清单来自程序自行下载并解析的 .torrent 字节，
+    info_hash 也由同一份字节计算，save_path 为推送时冻结的配置值。
+    磁力链没有种子字节，因此不写本表；整理查不到时回退原有识别流程。
+    """
+    __tablename__ = "torrent_manifest"
+    __table_args__ = {"schema": get_public_schema()}
+    __admin_name__ = "种子清单"
+    info_hash: str = Field(primary_key=True, index=True)  # 由 .torrent info 字典计算
+    root_name: Optional[str] = None                        # 多文件种子的根目录名（单文件即文件名）
+    single_file: bool = Field(default=False)
+    # 文件清单: [{"rel_path": 相对 save_path 的路径(多文件含 root_name), "size": 字节, "ext": ".mkv", "kind": "video|subtitle|font|other"}]
+    files: List[Dict[str, Any]] = Field(sa_column=Column(get_json_type()), default_factory=list)
+    # 冻结识别事实（白名单字段，由 facts.py 规范化）: tmdb_id/title/season/episode/is_batch/end_episode/team/...
+    facts: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(get_json_type()))
+    save_path: Optional[str] = None     # 推送时冻结的 qB 保存根路径
+    client_id: Optional[str] = None
+    title: Optional[str] = None         # RSS 条目标题（便于排查）
+    guid: Optional[str] = Field(default=None, index=True)  # 关联 RSS 条目
+    state: str = Field(default="ready", index=True)  # ready / stale
+    created_at: datetime = Field(default_factory=datetime.now, index=True)
+    updated_at: datetime = Field(default_factory=datetime.now)
+
 
 class Blacklist(SQLModel, table=True):
     __tablename__ = "blacklist"
@@ -297,6 +326,8 @@ class OrganizeHistory(SQLModel, table=True):
     subset_subtitles: Optional[bool] = None  # 整理时是否对随行字幕做字体子集化
     # 纯搬运模式：跳过识别/哈希/Emby/子集化/STRM，仅按源相对路径搬运；识别字段留空
     pure_move: Optional[bool] = None
+    # 是否优先复用 torrent_manifest 里的冻结识别事实（命中则跳过重新识别，未命中回退）
+    use_recognized_manifest: Optional[bool] = None
     # 关联识别任务的 task_id，用于查看对应的识别日志（任务中心「识别」模块）
     task_id: Optional[str] = Field(default=None, index=True)
     # 是否由整理历史重试产生（历史页据此显示「重试」徽标）

@@ -71,6 +71,7 @@ const manualTask = reactive<any>({
   ignore_history: true,
   retry_failed: true,
   subset_subtitles: false,
+  use_recognized_manifest: false,
 })
 
 // 正则标签输入
@@ -515,6 +516,14 @@ function handleRunBackground() {
                 <div>
                   <div class="switch-label">Emby 检查</div>
                   <div class="switch-desc">检测 Emby 库是否存在，存在则跳过处理<span v-if="manualTask.action_type === 'hash_only'" class="inactive-hint">（仅记录哈希模式下无效）</span></div>
+                </div>
+              </div>
+
+              <div class="switch-row">
+                <v-switch v-model="manualTask.use_recognized_manifest" density="compact" color="primary" hide-details />
+                <div>
+                  <div class="switch-label">种子清单复用</div>
+                  <div class="switch-desc">整理时优先查种子清单库，命中则直接复用 RSS 阶段识别的番剧/季/集（未命中回退常规识别）</div>
                 </div>
               </div>
 

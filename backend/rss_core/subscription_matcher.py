@@ -820,7 +820,12 @@ class SubscriptionMatcher:
                     action_log = "洗版" if is_upgrade else "命中"
                     logger.info(f"订阅{action_log}: [{sub.title}] (Score: {current_score}) -> {title}")
                     
-                    success, info_hash, error_msg = await Matcher.download({'title': title, 'link': entry['link'], 'guid': guid, 'fallback_link': entry.get('fallback_link')}, temp_rule)
+                    success, info_hash, error_msg = await Matcher.download(
+                        {'title': title, 'link': entry['link'], 'guid': guid, 'fallback_link': entry.get('fallback_link')},
+                        temp_rule,
+                        task_id=task_id,
+                        feed_id=db_item.feed_id if db_item else None
+                    )
                     
                     if success:
                         matched_count += 1

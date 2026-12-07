@@ -134,10 +134,12 @@ class Matcher:
             return None
 
     @staticmethod
-    async def download(entry: Dict, rule: Rule, task_id: str = None) -> Tuple[bool, Optional[str], Optional[str]]:
+    async def download(entry: Dict, rule: Rule, task_id: str = None,
+                       feed_id: Optional[int] = None) -> Tuple[bool, Optional[str], Optional[str]]:
         """
         将匹配的条目推送到下载客户端。
         返回: (是否成功, InfoHash, 失败原因)
+        feed_id: 条目所属订阅源 ID，用于按订阅源开关 parse_torrent_manifest 决定是否写种子清单。
         """
         import requests
         import asyncio
@@ -150,6 +152,7 @@ class Matcher:
         guid = entry.get('guid')
         
         info_hash = Matcher._parse_magnet_infohash(download_link) if download_link.startswith('magnet:') else None
+        last_content: Optional[bytes] = None  # 本次成功推送所用直链种子的字节；磁力链保持 None
         
         client = ClientManager.get_client(client_id)
         if not client:
@@ -168,7 +171,8 @@ class Matcher:
 
         async def try_download(link: str, is_fallback: bool = False) -> Tuple[bool, Optional[str], str]:
             """尝试下载并推送到客户端，返回 (是否成功, InfoHash, 错误信息)"""
-            nonlocal info_hash
+            nonlocal info_hash, last_content
+            last_content = None
 
             prefix = "[备用链接] " if is_fallback else ""
 
@@ -189,6 +193,7 @@ class Matcher:
                 if not success:
                     await notification_manager.notify_torrent_download_failed(title, link, error_msg, is_fallback)
                     return False, None, error_msg
+                last_content = content
                 candidate_hash = Matcher._compute_torrent_infohash(content) or candidate_hash
 
             # 推送前去重:同一资源可能同时出现在多个订阅源/站点(guid 不同,is_downloaded 拦不住),
@@ -235,9 +240,31 @@ class Matcher:
                 logger.error(f"❌ {prefix}推送失败: {title} -> {msg}")
                 return False, None, msg or "未知错误"
 
+        async def _maybe_write_manifest(result_hash: Optional[str]) -> None:
+            """推送成功后按订阅源开关写种子清单；磁力链（无字节）自动跳过。
+
+            任何失败都不能影响已成功的下载结果，因此整体兜底 try/except。
+            """
+            try:
+                if last_content and result_hash:
+                    from torrent_manifest import TorrentManifestWriter
+                    await TorrentManifestWriter.write_from_push(
+                        torrent_content=last_content,
+                        info_hash=result_hash,
+                        save_path=rule.save_path,
+                        client_id=rule.target_client_id,
+                        title=title,
+                        guid=guid,
+                        feed_id=feed_id,
+                        task_id=task_id,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"种子清单写入异常（忽略，不影响下载结果）: {exc}")
+
         try:
             success, result_hash, error_msg = await try_download(download_link)
             if success:
+                await _maybe_write_manifest(result_hash)
                 return True, result_hash, ""
             
             last_error = error_msg
@@ -248,6 +275,7 @@ class Matcher:
                     await _log_task(task_id, f"🔄 主链接失败，尝试备用链接: {title}")
                 success, result_hash, error_msg = await try_download(fallback_link, is_fallback=True)
                 if success:
+                    await _maybe_write_manifest(result_hash)
                     return True, result_hash, ""
                 last_error = error_msg
             

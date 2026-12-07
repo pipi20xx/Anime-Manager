@@ -329,6 +329,7 @@ class RapidUploadRetryManager:
             clean_empty_dir=task.get("clean_empty_dir", False),
             trigger_strm=task.get("trigger_strm", False),
             pure_move=task.get("pure_move", False),
+            use_recognized_manifest=task.get("use_recognized_manifest", False),
             task_id=meta.get("task_id"),
         )
         async with db.session_scope():

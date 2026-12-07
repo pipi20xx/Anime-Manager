@@ -241,7 +241,7 @@ async def run_auto_match_for_feed(feed_id: int, entries: List[Dict], task_id: st
                 
                 if Matcher.check_match(entry_title, rule.must_contain, rule.must_not_contain, rule.use_regex):
                     logger.info(f"匹配成功: [{rule.name}] -> {entry_title}")
-                    success, info_hash, error_msg = await Matcher.download(entry, rule, task_id=task_id)
+                    success, info_hash, error_msg = await Matcher.download(entry, rule, task_id=task_id, feed_id=feed_id)
                     if success:
                         matched_count += 1
                         from clients.manager import ClientManager

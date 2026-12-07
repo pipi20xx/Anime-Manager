@@ -1038,6 +1038,7 @@ async def _retry_history_runner(history_id: int, task_id: str):
                 "trigger_strm": history.trigger_strm if history.trigger_strm is not None else False,
                 "subset_subtitles": history.subset_subtitles if history.subset_subtitles is not None else False,
                 "pure_move": bool(history.pure_move),
+                "use_recognized_manifest": history.use_recognized_manifest if history.use_recognized_manifest is not None else False,
                 "source_via": history.source_via or _infer_path_via(source_path),
                 "target_via": history.target_via or _infer_path_via(history.target_dir),
                 "ignore_history": True,

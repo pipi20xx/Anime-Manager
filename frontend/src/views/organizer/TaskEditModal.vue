@@ -306,6 +306,14 @@ const onFolderSelected = (path: string) => {
               </div>
 
               <div class="switch-row">
+                <v-switch v-model="taskForm.use_recognized_manifest" :disabled="taskForm.pure_move" density="compact" hide-details color="primary" />
+                <div>
+                  <div class="switch-label">种子清单复用</div>
+                  <div class="switch-desc">整理时优先查种子清单库，命中则直接复用 RSS 阶段识别的番剧/季/集（未命中回退常规识别）</div>
+                </div>
+              </div>
+
+              <div class="switch-row">
                 <v-switch v-model="taskForm.anime_priority" :disabled="taskForm.pure_move" density="compact" hide-details color="primary" />
                 <div>
                   <div class="switch-label">动漫识别优化</div>

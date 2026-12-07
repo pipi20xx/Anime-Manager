@@ -8,6 +8,7 @@ from datetime import datetime
 from sqlmodel import select, and_
 
 from recognition.recognizer import MovieRecognizer
+from torrent_manifest import TorrentManifestResolver
 from .renamer import Renamer
 from config_manager import ConfigManager
 from clients.manager import ClientManager
@@ -506,22 +507,34 @@ class FileProcessor:
                     "origin_country": None, "release_date": None,
                 }}
                 recog_logs = []
+                used_manifest = False
             else:
-                result_data, recog_logs = await MovieRecognizer.recognize_full(
-                    recog_input, 
-                    all_noise=all_noise, 
-                    all_groups=all_groups, 
-                    api_key=context["api_key"], 
-                    anime_priority=context["anime_priority"], 
-                    enable_title_segmentation=context.get("enable_title_segmentation"),
-                    all_render=all_render,
-                    forced_tmdb_id=f_tmdb, 
-                    forced_type=f_type, 
-                    forced_season=f_season,
-                    series_fingerprint=task.get("series_fingerprint", True),
-                    force_ai=task.get("force_ai"),  # None → 跟随全局 config.force_ai
-                    original_input_path=recog_original_path
-                )
+                # [torrent_manifest] 优先复用 RSS 阶段冻结的识别事实；开关关/未命中一律回退原识别
+                manifest_hit = await TorrentManifestResolver.resolve(v_path, task)
+                if manifest_hit:
+                    result_data, recog_logs = manifest_hit
+                    used_manifest = True
+                else:
+                    if task.get("use_recognized_manifest"):
+                        await FileProcessor._log_detail(
+                            task_id, f"🧩 种子清单未命中，回退常规识别: {v_file}", "INFO"
+                        )
+                    result_data, recog_logs = await MovieRecognizer.recognize_full(
+                        recog_input, 
+                        all_noise=all_noise, 
+                        all_groups=all_groups, 
+                        api_key=context["api_key"], 
+                        anime_priority=context["anime_priority"], 
+                        enable_title_segmentation=context.get("enable_title_segmentation"),
+                        all_render=all_render,
+                        forced_tmdb_id=f_tmdb, 
+                        forced_type=f_type, 
+                        forced_season=f_season,
+                        series_fingerprint=task.get("series_fingerprint", True),
+                        force_ai=task.get("force_ai"),  # None → 跟随全局 config.force_ai
+                        original_input_path=recog_original_path
+                    )
+                    used_manifest = False
             
             await FileProcessor._log_detail(task_id, f"📄 处理文件: {v_path}")
             
@@ -564,7 +577,7 @@ class FileProcessor:
                         calculate_hash=task.get("calculate_hash", False),
                         clean_empty_dir=task.get("clean_empty_dir", False),
                         trigger_strm=task.get("trigger_strm", False),
-                        subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
+                        subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move, use_recognized_manifest=task.get("use_recognized_manifest", False),
                         task_id=recog_task_id
                     )
                     await FileProcessor._save_history_force(history)
@@ -576,8 +589,14 @@ class FileProcessor:
             if not pure_move:
                 _cat = final.get("category") or "未知"
                 _ep_info = f" S{final.get('season','-')}E{final.get('episode','-')}" if _cat == "剧集" else ""
-                logger.info(f"✨ [整理] 识别: {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
-                await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功: {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+                if used_manifest:
+                    _m = result_data.get("_manifest_match_method") or ""
+                    _tag = f"·{_m}" if _m else ""
+                    logger.info(f"✨ [整理] 识别(种子清单复用{_tag}): {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+                    await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功（种子清单复用{_tag}，跳过联网识别）: {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+                else:
+                    logger.info(f"✨ [整理] 识别(常规): {v_file} → {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
+                    await FileProcessor._log_both(task_id, recog_task_id, f"✅ 识别成功: {final['title']} | {_cat}{_ep_info} (ID: {final['tmdb_id']})")
 
             # 识别基础信息（各收口点的 stats 公共部分）
             recog_stats_base = {
@@ -634,7 +653,7 @@ class FileProcessor:
                                     calculate_hash=task.get("calculate_hash", False),
                                     clean_empty_dir=task.get("clean_empty_dir", False),
                                     trigger_strm=task.get("trigger_strm", False),
-                                    subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
+                                    subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move, use_recognized_manifest=task.get("use_recognized_manifest", False),
                                     task_id=recog_task_id
                                 )
                                 await FileProcessor._save_history_force(history)
@@ -851,7 +870,7 @@ class FileProcessor:
                             calculate_hash=task.get("calculate_hash", False),
                             clean_empty_dir=task.get("clean_empty_dir", False),
                             trigger_strm=task.get("trigger_strm", False),
-                            subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
+                            subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move, use_recognized_manifest=task.get("use_recognized_manifest", False),
                             task_id=recog_task_id
                         )
                         await FileProcessor._save_history_force(history)
@@ -1086,7 +1105,7 @@ class FileProcessor:
                                 calculate_hash=task.get("calculate_hash", False),
                                 clean_empty_dir=task.get("clean_empty_dir", False),
                                 trigger_strm=task.get("trigger_strm", False),
-                                subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
+                                subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move, use_recognized_manifest=task.get("use_recognized_manifest", False),
                                 task_id=recog_task_id
                             )
                             # 按 source_path 去重后保存
@@ -1256,7 +1275,7 @@ class FileProcessor:
                             calculate_hash=task.get("calculate_hash", False),
                             clean_empty_dir=task.get("clean_empty_dir", False),
                             trigger_strm=task.get("trigger_strm", False),
-                            subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move,
+                            subset_subtitles=task.get("subset_subtitles", False), pure_move=pure_move, use_recognized_manifest=task.get("use_recognized_manifest", False),
                             task_id=recog_task_id
                         )
                         # 按 source_path 去重后保存

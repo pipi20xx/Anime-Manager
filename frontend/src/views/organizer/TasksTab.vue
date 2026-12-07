@@ -80,6 +80,7 @@ const taskForm = reactive({
   cd2_rapid_max_retries: 6,
   subset_subtitles: false,
   pure_move: false,
+  use_recognized_manifest: false,
 })
 
 function resetTaskForm() {
@@ -117,6 +118,7 @@ function resetTaskForm() {
   taskForm.cd2_rapid_max_retries = 6
   taskForm.subset_subtitles = false
   taskForm.pure_move = false
+  taskForm.use_recognized_manifest = false
 }
 
 async function openAddTask() {
@@ -168,6 +170,7 @@ async function openEditTask(index: number) {
   if (rawData.cd2_rapid_max_retries === undefined) rawData.cd2_rapid_max_retries = 6
   if (rawData.subset_subtitles === undefined) rawData.subset_subtitles = false
   if (rawData.pure_move === undefined) rawData.pure_move = false
+  if (rawData.use_recognized_manifest === undefined) rawData.use_recognized_manifest = false
 
   Object.assign(taskForm, rawData)
   // 老任务没存过 force_ai：用全局设置作默认，避免一律覆盖成「关」

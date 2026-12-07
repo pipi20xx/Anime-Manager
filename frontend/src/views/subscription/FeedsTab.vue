@@ -73,6 +73,7 @@ async function openAddFeed() {
   feedForm.value = {
     title: '', url: '', enabled: true, for_subscription: true, for_rules: true,
     anime_priority: true, check_emby_exists: false, batch_enhance: false,
+    parse_torrent_manifest: false,
     force_ai: await getGlobalFlag('force_ai', false),
     include_keywords: '', exclude_keywords: '',
   }
@@ -209,6 +210,12 @@ defineExpose({ fetchFeeds })
                 <v-chip size="x-small" :color="feed.batch_enhance ? 'success' : 'grey'" variant="tonal">{{ feed.batch_enhance ? '已启用' : '未启用' }}</v-chip>
               </span>
             </div>
+            <div class="manage-card__info">
+              <span class="manage-card__info-label">种子清单复用</span>
+              <span class="manage-card__info-value">
+                <v-chip size="x-small" :color="feed.parse_torrent_manifest ? 'success' : 'grey'" variant="tonal">{{ feed.parse_torrent_manifest ? '已启用' : '未启用' }}</v-chip>
+              </span>
+            </div>
           </div>
 
           <v-divider />
@@ -283,6 +290,13 @@ defineExpose({ fetchFeeds })
               <div>
                 <div class="switch-label">副标题合集提取</div>
                 <div class="switch-desc">从 RSS 条目副标题中提取合集信息，增强多集识别能力</div>
+              </div>
+            </div>
+            <div class="switch-row">
+              <v-switch v-model="feedForm.parse_torrent_manifest" color="primary" density="compact" hide-details />
+              <div>
+                <div class="switch-label">种子清单复用</div>
+                <div class="switch-desc">推送直链种子后解析其文件清单并连同识别结果写入清单库，供整理任务复用（磁力链自动跳过）</div>
               </div>
             </div>
           </div>

@@ -253,5 +253,9 @@ class RssManager:
                     if field in recognition_data:
                         setattr(item, field, recognition_data[field])
                 
+                # 完整识别结果快照：保留 year/secondary_category/release_date 等列外字段，
+                # 供 torrent_manifest 冻结事实复用，避免整理时重识别丢失这些信息
+                item.recognition_json = recognition_data
+                
                 item.recognition_done = True
                 await db.save(item, audit=False)
