@@ -32,6 +32,7 @@ const limit = ref(50)
 const searchQuery = ref('')
 const filterMediaType = ref<string | undefined>(undefined)
 const filterTmdbId = ref('')
+const filterBgmId = ref('')
 const filterSeason = ref<number | undefined>(undefined)
 const filterTeam = ref('')
 const sortBy = ref('calculated_at')
@@ -80,6 +81,7 @@ const calculateLoading = ref(false)
 const calculateForm = ref({
   file_path: '',
   tmdb_id: '',
+  bgm_id: undefined as number | undefined,
   title: '',
   media_type: 'tv',
   season: undefined as number | undefined,
@@ -142,6 +144,7 @@ const ed2kVariableGroups = [
       '{platform}': '发布平台',
       '{release_date}': '发布日期 (别名 {date})',
       '{tmdb_id}': 'TMDB ID',
+      '{bgm_id}': 'BGM ID',
       '{secondary_category}': '二级分类',
       '{origin_country}': '原产地',
     },
@@ -212,6 +215,7 @@ function renderEd2kFilename(record: any, template: string): string {
     '{release_date}': record.release_date || '',
     '{date}': record.release_date || '',
     '{tmdb_id}': record.tmdb_id || '',
+    '{bgm_id}': record.bgm_id ? String(record.bgm_id) : '',
     '{secondary_category}': record.secondary_category || '',
     '{origin_country}': record.origin_country || '',
     '{ext}': ext,
@@ -320,6 +324,7 @@ async function fixTitles() {
     const res = await fileHashApi.fixTitles({
       q: searchQuery.value || undefined,
       tmdb_id: filterTmdbId.value || undefined,
+      bgm_id: filterBgmId.value ? Number(filterBgmId.value) : undefined,
       media_type: filterMediaType.value,
       season: filterSeason.value,
       team: filterTeam.value || undefined,
@@ -359,6 +364,7 @@ async function reRecognize() {
     const res = await fileHashApi.reRecognize({
       q: searchQuery.value || undefined,
       tmdb_id: filterTmdbId.value || undefined,
+      bgm_id: filterBgmId.value ? Number(filterBgmId.value) : undefined,
       media_type: filterMediaType.value,
       season: filterSeason.value,
       team: filterTeam.value || undefined,
@@ -407,6 +413,7 @@ function filterDescription(): string {
   const parts: string[] = []
   if (searchQuery.value) parts.push(`关键词="${searchQuery.value}"`)
   if (filterTmdbId.value) parts.push(`TMDB ID=${filterTmdbId.value}`)
+  if (filterBgmId.value) parts.push(`BGM ID=${filterBgmId.value}`)
   if (filterMediaType.value) parts.push(`类型=${filterMediaType.value}`)
   if (filterSeason.value !== undefined) parts.push(`季号=${filterSeason.value}`)
   if (filterTeam.value) parts.push(`制作组=${filterTeam.value}`)
@@ -423,6 +430,7 @@ async function fetchAllFiltered(): Promise<any[]> {
       q: searchQuery.value || undefined,
       media_type: filterMediaType.value,
       tmdb_id: filterTmdbId.value || undefined,
+      bgm_id: filterBgmId.value ? Number(filterBgmId.value) : undefined,
       season: filterSeason.value,
       team: filterTeam.value || undefined,
       limit: PAGE,
@@ -547,6 +555,7 @@ async function fetchHashList(append = false) {
       q: searchQuery.value || undefined,
       media_type: filterMediaType.value,
       tmdb_id: filterTmdbId.value || undefined,
+      bgm_id: filterBgmId.value ? Number(filterBgmId.value) : undefined,
       season: filterSeason.value,
       team: filterTeam.value || undefined,
       limit: limit.value,
@@ -635,7 +644,7 @@ async function saveEdit() {
 
 function openCalculateModal() {
   calculateForm.value = {
-    file_path: '', tmdb_id: '', title: '', media_type: 'tv',
+    file_path: '', tmdb_id: '', bgm_id: undefined, title: '', media_type: 'tv',
     season: undefined, episode: '', resolution: '', team: '',
     video_encode: '', audio_encode: '', video_effect: '', source: '',
     subtitle: '', platform: '', year: '', secondary_category: '', origin_country: '',
@@ -648,7 +657,7 @@ async function submitCalculate() {
   calculateLoading.value = true
   try {
     const body: any = { file_path: calculateForm.value.file_path }
-    const optionalFields = ['tmdb_id', 'title', 'media_type', 'season', 'episode',
+    const optionalFields = ['tmdb_id', 'bgm_id', 'title', 'media_type', 'season', 'episode',
       'resolution', 'team', 'video_encode', 'audio_encode', 'video_effect',
       'source', 'subtitle', 'platform', 'year', 'secondary_category', 'origin_country']
     for (const f of optionalFields) {
@@ -710,6 +719,7 @@ function formatDate(dateStr: string | undefined): string {
 function resetFilters() {
   filterMediaType.value = undefined
   filterTmdbId.value = ''
+  filterBgmId.value = ''
   filterTeam.value = ''
   filterSeason.value = undefined
   sortBy.value = 'calculated_at'
@@ -780,7 +790,7 @@ onUnmounted(() => {
       <div v-if="showAdvancedFilter" class="mb-4">
         <v-card class="glass-card pa-4">
           <v-row density="compact">
-            <v-col cols="12" sm="6" md="3">
+            <v-col cols="12" sm="6" md="2">
               <v-select
                 v-model="filterMediaType"
                 label="媒体类型"
@@ -795,13 +805,16 @@ onUnmounted(() => {
                 clearable
               />
             </v-col>
-            <v-col cols="12" sm="6" md="3">
+            <v-col cols="12" sm="6" md="2">
               <v-text-field v-model="filterTmdbId" label="TMDB ID" density="compact" variant="outlined" hide-details clearable />
             </v-col>
-            <v-col cols="12" sm="6" md="3">
+            <v-col cols="12" sm="6" md="2">
+              <v-text-field v-model="filterBgmId" label="BGM ID" type="number" density="compact" variant="outlined" hide-details clearable />
+            </v-col>
+            <v-col cols="12" sm="6" md="2">
               <v-text-field v-model="filterTeam" label="制作组" density="compact" variant="outlined" hide-details clearable />
             </v-col>
-            <v-col cols="12" sm="6" md="3">
+            <v-col cols="12" sm="6" md="2">
               <v-text-field v-model="filterSeason" label="季号" type="number" density="compact" variant="outlined" hide-details clearable />
             </v-col>
           </v-row>
@@ -892,6 +905,9 @@ onUnmounted(() => {
                 @click.stop
               >
                 TMDB: {{ item.tmdb_id }}
+              </MetaTag>
+              <MetaTag v-if="item.bgm_id" label="BGM ID" class="meta-tag meta-tag--tmdb">
+                BGM: {{ item.bgm_id }}
               </MetaTag>
               <span class="text-caption text-medium-emphasis font-mono">{{ formatDate(item.calculated_at) }}</span>
             </div>
@@ -999,6 +1015,7 @@ onUnmounted(() => {
               </template>
             </div>
             <div class="kv-row" v-if="detailItem.year"><span class="kv-label">年份</span><span class="kv-value font-weight-medium">{{ detailItem.year }}</span></div>
+            <div class="kv-row" v-if="detailItem.bgm_id"><span class="kv-label">BGM ID</span><span class="kv-value font-weight-medium">{{ detailItem.bgm_id }}</span></div>
 
             <v-divider class="my-3" />
 
@@ -1208,6 +1225,7 @@ onUnmounted(() => {
           </div>
           <v-row density="compact">
             <v-col cols="12" sm="6"><v-text-field v-model="calculateForm.tmdb_id" label="TMDB ID" variant="outlined" density="compact" /></v-col>
+            <v-col cols="12" sm="6"><v-text-field v-model="calculateForm.bgm_id" label="BGM ID" type="number" variant="outlined" density="compact" /></v-col>
             <v-col cols="12" sm="6">
               <v-select v-model="calculateForm.media_type" label="媒体类型" :items="[{ title: '剧集', value: 'tv' }, { title: '电影', value: 'movie' }]" variant="outlined" density="compact" />
             </v-col>

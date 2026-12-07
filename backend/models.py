@@ -416,6 +416,7 @@ class FileHash(SQLModel, table=True):
     original_filename: str
     file_size: Optional[int] = Field(default=None, sa_column=Column(BigInteger))
     tmdb_id: Optional[str] = Field(default=None, index=True)
+    bgm_id: Optional[int] = Field(default=None, index=True)
     title: Optional[str] = None
     season: Optional[int] = None
     episode: Optional[str] = None

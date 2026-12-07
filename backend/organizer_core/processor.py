@@ -25,6 +25,16 @@ def _country_str(val):
         return ",".join(str(x).strip() for x in val if str(x).strip()) or None
     return val
 
+
+def _bgm_id(val):
+    """bgm_id 落库归一：None/空串返回 None，字符串数字转 int。"""
+    if val in (None, "", "None"):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
 class FileProcessor:
     SUB_EXTS = ['.ass', '.srt', '.ssa', '.sub', '.idx', '.vtt']
     AUDIO_EXTS = ['.mka', '.aac', '.ac3', '.dts', '.flac', '.mp3', '.ogg', '.opus', '.wav']
@@ -251,6 +261,7 @@ class FileProcessor:
                     existing.original_filename = related_file
                     existing.file_size = hash_result.file_size
                     existing.tmdb_id = str(final.get("tmdb_id")) if final.get("tmdb_id") else None
+                    existing.bgm_id = _bgm_id(final.get("bgm_id"))
                     existing.title = final.get("title")
                     existing.season = final.get("season")
                     existing.episode = str(final.get("episode")) if final.get("episode") else None
@@ -281,6 +292,7 @@ class FileProcessor:
                         original_filename=related_file,
                         file_size=hash_result.file_size,
                         tmdb_id=str(final.get("tmdb_id")) if final.get("tmdb_id") else None,
+                        bgm_id=_bgm_id(final.get("bgm_id")),
                         title=final.get("title"),
                         season=final.get("season"),
                         episode=str(final.get("episode")) if final.get("episode") else None,
@@ -815,6 +827,7 @@ class FileProcessor:
                                 existing.original_filename = v_file
                                 existing.file_size = hash_result.file_size
                                 existing.tmdb_id = str(final.get("tmdb_id")) if final.get("tmdb_id") else None
+                                existing.bgm_id = _bgm_id(final.get("bgm_id"))
                                 existing.title = final.get("title")
                                 existing.season = final.get("season")
                                 existing.episode = str(final.get("episode")) if final.get("episode") else None
@@ -845,6 +858,7 @@ class FileProcessor:
                                     original_filename=v_file,
                                     file_size=hash_result.file_size,
                                     tmdb_id=str(final.get("tmdb_id")) if final.get("tmdb_id") else None,
+                                    bgm_id=_bgm_id(final.get("bgm_id")),
                                     title=final.get("title"),
                                     season=final.get("season"),
                                     episode=str(final.get("episode")) if final.get("episode") else None,
@@ -1151,6 +1165,7 @@ class FileProcessor:
                                     existing.original_filename = v_file
                                     existing.file_size = hash_result.file_size
                                     existing.tmdb_id = str(final.get("tmdb_id"))
+                                    existing.bgm_id = _bgm_id(final.get("bgm_id"))
                                     existing.title = final.get("title")
                                     existing.season = final.get("season")
                                     existing.episode = str(final.get("episode"))
@@ -1179,6 +1194,7 @@ class FileProcessor:
                                         original_filename=v_file,
                                         file_size=hash_result.file_size,
                                         tmdb_id=str(final.get("tmdb_id")),
+                                        bgm_id=_bgm_id(final.get("bgm_id")),
                                         title=final.get("title"),
                                         season=final.get("season"),
                                         episode=str(final.get("episode")),
@@ -1321,6 +1337,7 @@ class FileProcessor:
                                 existing.original_filename = v_file
                                 existing.file_size = hash_result.file_size
                                 existing.tmdb_id = str(final.get("tmdb_id"))
+                                existing.bgm_id = _bgm_id(final.get("bgm_id"))
                                 existing.title = final.get("title")
                                 existing.season = final.get("season")
                                 existing.episode = str(final.get("episode"))
@@ -1350,6 +1367,7 @@ class FileProcessor:
                                     original_filename=v_file,
                                     file_size=hash_result.file_size,
                                     tmdb_id=str(final.get("tmdb_id")),
+                                    bgm_id=_bgm_id(final.get("bgm_id")),
                                     title=final.get("title"),
                                     season=final.get("season"),
                                     episode=str(final.get("episode")),

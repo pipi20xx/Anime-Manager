@@ -30,6 +30,7 @@ class FileHashResponse(BaseModel):
     original_filename: str
     file_size: Optional[int]
     tmdb_id: Optional[str]
+    bgm_id: Optional[int]
     title: Optional[str]
     season: Optional[int]
     episode: Optional[str]
@@ -72,6 +73,7 @@ class FileHashInfoUpdate(BaseModel):
 async def list_file_hashes(
     q: Optional[str] = Query(None, description="关键词搜索：文件名、标题、ED2K、SHA1、路径"),
     tmdb_id: Optional[str] = Query(None, description="按 TMDB ID 筛选"),
+    bgm_id: Optional[int] = Query(None, description="按 BGM ID 筛选"),
     media_type: Optional[str] = Query(None, description="按媒体类型筛选 (tv/movie)"),
     season: Optional[int] = Query(None, description="按季号筛选"),
     team: Optional[str] = Query(None, description="按制作组筛选"),
@@ -92,6 +94,8 @@ async def list_file_hashes(
 
         if tmdb_id:
             filters.append(FileHash.tmdb_id == tmdb_id)
+        if bgm_id is not None:
+            filters.append(FileHash.bgm_id == bgm_id)
         if media_type:
             filters.append(FileHash.media_type == media_type)
         if season is not None:
@@ -203,6 +207,7 @@ class SingleFileHashRequest(BaseModel):
     source_via: str = Field("local", description="路径归属域: local | cd2")
     client_id: Optional[str] = Field(None, description="CD2 客户端 ID (source_via=cd2 时可选)")
     tmdb_id: Optional[str] = Field(None, description="TMDB ID")
+    bgm_id: Optional[int] = Field(None, description="Bangumi ID（BGM 身份）")
     title: Optional[str] = Field(None, description="标题")
     season: Optional[int] = Field(None, description="季号")
     episode: Optional[str] = Field(None, description="集数")
@@ -290,6 +295,8 @@ async def calculate_single_file_hash(request: SingleFileHashRequest):
             existing.calculated_at = datetime.now()
             if request.tmdb_id is not None:
                 existing.tmdb_id = request.tmdb_id
+            if request.bgm_id is not None:
+                existing.bgm_id = request.bgm_id
             if request.title is not None:
                 existing.title = request.title
             if request.season is not None:
@@ -335,6 +342,7 @@ async def calculate_single_file_hash(request: SingleFileHashRequest):
                 file_size=hash_result.file_size,
                 source_path=hash_result.file_path,
                 tmdb_id=request.tmdb_id,
+                bgm_id=request.bgm_id,
                 title=request.title,
                 season=request.season,
                 episode=request.episode,
