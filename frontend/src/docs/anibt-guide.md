@@ -40,7 +40,8 @@
 | `customTag=WEB-DL/BD/Remux` | 介质来源 | `WEB-DL` → `WEB-DL` |
 | `customTag=CR/ABEMA/B-Global` | 发布平台 | `CR` → `Crunchyroll` |
 | `subtitle` + `language` | 字幕语言 | `INTERNAL`+`CHS` → `简体内封` |
-| `subtitle=NONE` | 字幕语言留空 | 原始值保留在识别快照 |
+| `subtitle=NONE` | 字幕语言 | → `无字幕`（可在匹配条件里显式筛选） |
+| `subtitle` 有值、`language` 缺失 | 字幕语言 | `INTERNAL`→`内封`、`EMBEDDED`→`内嵌`、`EXTERNAL`→`外挂` |
 
 未识别的 `customTag` 不会丢弃，保留在识别快照（`anibt_tags`）中。
 
@@ -83,4 +84,4 @@ AniBT 条目推送时会把以下事实冻结进种子清单库：
 AniBT 条目按 `bgm_id` 匹配订阅的 `bangumi_id`（订阅里已存在该字段）。订阅按 Bangumi ID 创建即可追更、洗版。
 
 **Q3：AniBT 条目的字幕语言 NONE 会怎样？**
-`subtitle` 字段留空（不当作“不限制”误判），原始 `anibt:subtitle=NONE` 保留在识别快照中。
+映射为 `无字幕`，会写入 `subtitle` 字段，可在订阅/规则的「字幕语言」条件里显式筛选；原始 `anibt:subtitle=NONE` 保留在识别快照中。

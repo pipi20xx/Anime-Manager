@@ -649,6 +649,7 @@ class SubscriptionMatcher:
                     item_data = {
                         "tmdb_id": db_item.tmdb_id,
                         "bgm_id": db_item.bgm_id,
+                        "bgm_title": db_item.bgm_title,
                         "tmdb_title": db_item.tmdb_title,
                         "title": db_item.title,
                         "media_type": db_item.media_type,

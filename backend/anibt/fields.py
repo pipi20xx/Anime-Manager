@@ -220,13 +220,15 @@ def map_subtitle(
 ) -> Optional[str]:
     """组合 anibt:subtitle（封装方式）与 anibt:language（语言）。
 
-    - NONE → 留空（无字幕不做“不限制”误判，原始值保留在 recognition_json）；
-    - INTERNAL/EMBEDDED/EXTERNAL + 语言 → 「简体内封」「简繁日英内封」这类项目规范值；
-    - 多语言里只取可组合的简/繁/日/英，其余冷门语言在无中文时才用全名；
-    - 有封装方式但无语言 → 放弃并保留原始值。
+    - NONE → 「无字幕」（保留在 subtitle 字段，可被匹配条件显式筛选）；
+    - INTERNAL/EMBEDDED/EXTERNAL + 语言 → 「简体内封」这类项目规范值；
+    - 有封装方式但无语言 → 只给封装方式（内封/内嵌/外挂）；
+    - 多语言里只取可组合的简/繁/日/英，其余冷门语言在无中文时才用全名。
     """
     mode_raw = (subtitle or "").strip().lower()
-    if mode_raw == "none" or not mode_raw:
+    if mode_raw == "none":
+        return "无字幕"
+    if not mode_raw:
         return None
 
     mode = SUBTITLE_MODE_MAP.get(mode_raw)
@@ -235,7 +237,7 @@ def map_subtitle(
 
     lang_codes = _normalize_lang_codes(language)
     if not lang_codes:
-        return None
+        return mode
 
     supported = [c for c in lang_codes if c in _COMBO_CODES]
     if len(supported) >= 2:
