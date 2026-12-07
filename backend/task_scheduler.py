@@ -553,6 +553,7 @@ TRUNCATABLE_CACHE_TABLES: Dict[str, str] = {
     "public.task_records": "任务中心记录",
     "public.organize_history": "整理历史",
     "public.download_history": "下载历史",
+    "public.torrent_manifest": "种子清单库（RSS 推送时解析的 .torrent 清单与识别事实，清空后下次推送自动重建）",
     "metadata.media_title_index": "媒体标题索引缓存",
 }
 

@@ -20,6 +20,7 @@ import renderMd from '@/docs/render-rules.md?raw'
 import seasonSplitMd from '@/docs/season-split-guide.md?raw'
 import rssMd from '@/docs/rss-rule-guide.md?raw'
 import subscriptionMd from '@/docs/subscription-guide.md?raw'
+import torrentManifestMd from '@/docs/torrent-manifest-guide.md?raw'
 import strmMd from '@/docs/strm-guide.md?raw'
 import dataCenterMd from '@/docs/data-center-guide.md?raw'
 import fontManagerMd from '@/docs/font-manager-guide.md?raw'
@@ -61,6 +62,7 @@ const tabs = [
   { value: 'season-split', label: '番剧分季 (拆分 / 连番号)', icon: 'mdi-call-split', md: seasonSplitMd },
   { value: 'rss', label: '下载规则配置 (RSS)', icon: 'mdi-rss', md: rssMd },
   { value: 'subscription', label: '追剧订阅配置 (TMDB)', icon: 'mdi-television-classic', md: subscriptionMd },
+  { value: 'torrent-manifest', label: '种子清单复用 (RSS→整理)', icon: 'mdi-file-tree-outline', md: torrentManifestMd },
   { value: 'strm', label: '虚拟库 (STRM)', icon: 'mdi-link-variant', md: strmMd },
   { value: 'datacenter', label: '数据中心架构', icon: 'mdi-database-outline', md: dataCenterMd },
   { value: 'font-manager', label: '字体管家 (assfonts)', icon: 'mdi-format-font', md: fontManagerMd },
