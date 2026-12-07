@@ -127,16 +127,19 @@ async def ensure_catalog(force: bool = False, max_age: int = DEFAULT_TTL_SECONDS
 
 
 async def lookup_by_bgm(bgm_id: int, max_age: int = DEFAULT_TTL_SECONDS) -> Optional[Dict[str, Any]]:
-    """按 bgmId 定向查询一部番（GET /api/seasons/anime?bgmId=），并写缓存。
+    """按 bgmId 查询一部番的 episodes/year，三级策略：
 
-    - 优先读本地缓存（未过期）；
-    - 缓存缺失/过期 → 定向请求一次并 upsert；
-    - 失败 → None（调用方按原集号处理）。
-    用于不在当前季度目录里的番剧（旧番/跨季番），补齐 episodes 与 year。
+    1. 本地 AniBT 季度目录缓存（未过期直接读）；
+    2. AniBT 定向查询 GET /api/seasons/anime?bgmId=（成功则写缓存）；
+    3. 项目内 BGM 统一 API（BangumiProvider，自带缓存）兜底：
+       取 total_episodes 与 release_date 的年份，不写 AniBT 缓存。
+
+    用于旧番/跨季番补齐集号回卷与 year；失败返回 None（按原集号处理）。
     """
-    try:
-        now = datetime.now()
+    now = datetime.now()
 
+    # 1. 本地缓存
+    try:
         async with db.session_scope():
             row = await db.get(AnibtSeasonCache, bgm_id)
         if (
@@ -151,28 +154,53 @@ async def lookup_by_bgm(bgm_id: int, max_age: int = DEFAULT_TTL_SECONDS) -> Opti
                 "season_label": row.season_label,
                 "title": row.title,
             }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[anibt] 读季度缓存失败 bgmId={bgm_id}: {exc}")
 
+    # 2. AniBT 定向查询
+    try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
             resp = await client.get(SEASON_API_URL, params={"bgmId": bgm_id})
             resp.raise_for_status()
             data = resp.json()
 
         info = _extract_catalog(data).get(bgm_id)
-        if not info:
-            return None
-
-        async with db.session_scope():
-            row = await db.get(AnibtSeasonCache, bgm_id)
-            if row is None:
-                row = AnibtSeasonCache(bgm_id=bgm_id)
-            row.episodes = info.get("episodes")
-            row.year = info.get("year")
-            row.season_label = info.get("season_label")
-            row.title = info.get("title")
-            row.fetched_at = now
-            await db.save(row, audit=False)
-
-        return info
+        if info:
+            async with db.session_scope():
+                row = await db.get(AnibtSeasonCache, bgm_id)
+                if row is None:
+                    row = AnibtSeasonCache(bgm_id=bgm_id)
+                row.episodes = info.get("episodes")
+                row.year = info.get("year")
+                row.season_label = info.get("season_label")
+                row.title = info.get("title")
+                row.fetched_at = now
+                await db.save(row, audit=False)
+            return info
     except Exception as exc:  # noqa: BLE001
-        logger.warning(f"[anibt] 按 bgmId={bgm_id} 定向查询失败（沿用原集号）: {exc}")
-        return None
+        logger.warning(f"[anibt] 按 bgmId={bgm_id} 定向查询失败，尝试 BGM 兜底: {exc}")
+
+    # 3. 项目内 BGM 统一 API 兜底（自带缓存）：只补 year，不参与集号回卷
+    #    （BGM 的 total_episodes 是 subject 总集数，与本季集数语义不同，用作回卷基数可能算错）
+    try:
+        from recognition.data_provider.bangumi.client import BangumiProvider
+        detail = await BangumiProvider.get_subject_details(bgm_id)
+        if detail:
+            year = None
+            release_date = detail.get("release_date")
+            if release_date:
+                try:
+                    year = int(str(release_date)[:4])
+                except (TypeError, ValueError):
+                    year = None
+            if year:
+                return {
+                    "episodes": None,
+                    "year": year,
+                    "season_label": None,
+                    "title": detail.get("title"),
+                }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[anibt] BGM 兜底查询失败 bgmId={bgm_id}: {exc}")
+
+    return None
