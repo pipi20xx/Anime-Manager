@@ -22,13 +22,13 @@ import { bangumiApi, subscriptionApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
 import { useNavigationStore } from '@/stores'
-import { EmptyState } from '@/components/common'
+import { EmptyState, DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'BangumiDetailView' })
 
 const route = useRoute()
 const router = useRouter()
-const { success, error: showError, warning, info: showInfo } = useNotification()
+const { success, error: showError, warning } = useNotification()
 const navStore = useNavigationStore()
 
 const detail = ref<any>(null)
@@ -39,6 +39,12 @@ const loading = ref(false)
 const episodesLoading = ref(false)
 const matchingTmdb = ref(false)
 const showAllEpisodes = ref(false)
+
+// 订阅方式选择弹窗
+const showSubModeDialog = ref(false)
+const subModeInfo = ref<any>(null)
+const subMode = ref<'auto' | 'tmdb' | 'bgm'>('auto')
+const subModeLoading = ref(false)
 
 const bangumiId = computed(() => route.params.id as string)
 
@@ -86,34 +92,33 @@ async function fetchDetail() {
   }
 }
 
-/** 一键订阅 — 与旧前端逻辑一致：先尝试自动匹配，匹配置信度不足时跳转手动配置 */
+/** 一键订阅 — 先取 TMDB 匹配信息，弹窗让用户选择订阅方式 */
 async function handleOneClickSubscribe() {
   if (!detail.value) return
-  loading.value = true
-  showInfo('正在尝试自动匹配并订阅...')
-
+  subMode.value = 'auto'
+  subModeLoading.value = true
   try {
-    const res = await bangumiApi.oneClickSubscribe(detail.value.id)
+    subModeInfo.value = await bangumiApi.matchTmdb(detail.value.id)
+    showSubModeDialog.value = true
+  } catch (e: any) {
+    showError(e?.message || '获取匹配信息失败')
+  } finally {
+    subModeLoading.value = false
+  }
+}
+
+/** 按所选方式确认订阅 */
+async function confirmSubscribe() {
+  if (!detail.value) return
+  showSubModeDialog.value = false
+  loading.value = true
+  try {
+    const res = await bangumiApi.oneClickSubscribe(detail.value.id, null, subMode.value)
     if (res?.success) {
       success(res.message || '订阅成功')
       fetchSubscriptions()
     } else {
-      // 匹配置信度不足，跳转手动配置
-      warning('匹配置信度不足，正在跳转至手动配置...')
-      const mData = await bangumiApi.matchTmdb(detail.value.id)
-      setTimeout(() => {
-        navStore.navigateToSubscription({
-          type: mData?.success ? 'tmdb' : 'bangumi',
-          tmdbId: mData?.tmdb_id,
-          mediaType: mData?.media_type,
-          title: mData?.title || detail.value.title,
-          year: mData?.year,
-          bangumiId: bangumiId.value,
-          season: mData?.season,
-          totalEpisodes: mData?.total_episodes || mData?.bgm_info?.total_episodes,
-          poster_path: mData?.poster_path || mData?.bgm_info?.poster_path,
-        })
-      }, 300)
+      warning(res?.message || '订阅失败')
     }
   } catch (e: any) {
     showError(e?.message || '订阅过程中发生错误')
@@ -263,6 +268,7 @@ onMounted(() => {
                 variant="tonal" color="primary"
                 prepend-icon="mdi-rss"
                 :disabled="isSubscribed"
+                :loading="subModeLoading"
                 @click="handleOneClickSubscribe"
               >
                 {{ isSubscribed ? '已在订阅中' : '订阅此番' }}
@@ -447,6 +453,46 @@ onMounted(() => {
     <!-- 空状态 -->
     <EmptyState v-else icon="mdi-alert-circle-outline" icon-color="error" title="加载失败" />
   </div>
+
+  <!-- 订阅方式选择弹窗 -->
+  <v-dialog v-model="showSubModeDialog" max-width="520" scrollable>
+    <v-card class="glass-card">
+      <DialogTitle icon="mdi-rss" icon-color="primary" title="选择订阅方式" @close="showSubModeDialog = false" />
+      <v-divider />
+      <v-card-text class="pa-4">
+        <div class="text-subtitle-1 font-weight-bold mb-1">{{ detail?.title || detail?.original_title || '' }}</div>
+        <div v-if="subModeInfo?.success" class="text-caption mb-3">
+          ✅ 已匹配 TMDB：{{ subModeInfo.title }}（TMDB {{ subModeInfo.tmdb_id }}，S{{ subModeInfo.season }}，共 {{ subModeInfo.total_episodes }} 集）
+        </div>
+        <div v-else class="text-caption text-warning mb-3">
+          ⚠️ 未匹配到 TMDB 条目（新番常见）
+        </div>
+        <v-radio-group v-model="subMode" density="compact" hide-details class="mt-2">
+          <v-radio value="auto">
+            <template #label>
+              <div><span class="font-weight-medium">自动（推荐）</span><span class="text-caption text-medium-emphasis ml-1">有 TMDB 用 TMDB，否则回退 BGMID 订阅</span></div>
+            </template>
+          </v-radio>
+          <v-radio value="tmdb">
+            <template #label>
+              <div><span class="font-weight-medium">仅 TMDB ID</span><span class="text-caption text-medium-emphasis ml-1">匹配不到则订阅失败</span></div>
+            </template>
+          </v-radio>
+          <v-radio value="bgm">
+            <template #label>
+              <div><span class="font-weight-medium">仅 BGM ID</span><span class="text-caption text-medium-emphasis ml-1">直接按 BGMID 订阅，仅 AniBT 源可自动追更</span></div>
+            </template>
+          </v-radio>
+        </v-radio-group>
+      </v-card-text>
+      <v-divider />
+      <v-card-actions class="pa-4">
+        <v-spacer />
+        <v-btn variant="tonal" prepend-icon="mdi-close" @click="showSubModeDialog = false">取消</v-btn>
+        <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" @click="confirmSubscribe">确认订阅</v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
 </template>
 
 <style scoped>

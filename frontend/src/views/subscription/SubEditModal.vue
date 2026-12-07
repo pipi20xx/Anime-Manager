@@ -191,6 +191,8 @@ async function fetchBangumiInfo(bgmid: string) {
     const data = await bangumiApi.getSubject(bgmid)
     bangumiName.value = data?.title || ''
     if (data?.title && !form.title) form.title = data.title
+    if (data?.poster_path && !form.poster_path) form.poster_path = data.poster_path
+    if (data?.release_date && !form.year) form.year = String(data.release_date).slice(0, 4)
     if (data?.total_episodes > 0 && (form.end_episode === 0 || props.isNew)) {
       form.end_episode = data.total_episodes
     }

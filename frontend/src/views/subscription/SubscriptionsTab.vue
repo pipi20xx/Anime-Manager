@@ -53,6 +53,12 @@ const quickSubLoading = ref(false)
 const quickSubSubmitting = ref(false)
 const selectedQuickIds = ref<number[]>([])
 const quickSubTemplate = ref<number | null>(null)
+const quickSubMode = ref<'auto' | 'tmdb' | 'bgm'>('auto')
+const quickSubModeOptions = [
+  { title: '自动（TMDB 优先，失败回退 BGMID）', value: 'auto' },
+  { title: '仅 TMDB ID', value: 'tmdb' },
+  { title: '仅 BGM ID（仅 AniBT 源可追更）', value: 'bgm' },
+]
 const manualBgmId = ref('')
 const manualItems = ref<any[]>([])
 
@@ -200,6 +206,7 @@ async function handleBatchSubscribe() {
     await bangumiApi.batchSubscribe({
       subject_ids: selectedQuickIds.value,
       template_id: quickSubTemplate.value,
+      mode: quickSubMode.value,
     })
     success(`已订阅 ${selectedQuickIds.value.length} 个番剧`)
     showQuickSubModal.value = false
@@ -477,7 +484,18 @@ defineExpose({ fetchSubscriptions })
 
         <v-divider />
         <v-card-actions class="pa-4">
-          <div class="text-caption text-medium-emphasis">已选 {{ selectedQuickIds.length }} 个</div>
+          <div class="d-flex align-center ga-3 flex-wrap">
+            <span class="text-caption text-medium-emphasis">已选 {{ selectedQuickIds.length }} 个</span>
+            <v-select
+              v-model="quickSubMode"
+              :items="quickSubModeOptions"
+              label="订阅方式"
+              density="compact"
+              hide-details
+              variant="outlined"
+              style="min-width: 260px"
+            />
+          </div>
           <v-spacer />
           <v-btn variant="tonal" prepend-icon="mdi-close" @click="showQuickSubModal = false">取消</v-btn>
           <v-btn variant="tonal" color="primary" prepend-icon="mdi-check" :loading="quickSubSubmitting" :disabled="selectedQuickIds.length === 0" @click="handleBatchSubscribe">

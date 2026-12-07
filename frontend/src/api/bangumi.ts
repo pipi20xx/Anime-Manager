@@ -28,9 +28,12 @@ export const bangumiApi = {
   matchTmdb: (subjectId: string | number) =>
     api.get<any>(`/api/bangumi/match_tmdb/${subjectId}`),
 
-  /** 一键快速订阅 */
-  oneClickSubscribe: (subjectId: string | number, body?: any) =>
-    api.post<any>(`/api/bangumi/one_click_subscribe/${subjectId}`, body),
+  /** 一键快速订阅：mode = auto（默认）/ tmdb / bgm */
+  oneClickSubscribe: (subjectId: string | number, templateId?: number | null, mode: string = 'auto') => {
+    const params: Record<string, any> = { mode }
+    if (templateId) params.template_id = templateId
+    return api.post<any>(`/api/bangumi/one_click_subscribe/${subjectId}`, undefined, { params })
+  },
 
   /** 批量订阅每日放送 */
   batchSubscribe: (body: any) => api.post<any>('/api/bangumi/batch_subscribe', body),

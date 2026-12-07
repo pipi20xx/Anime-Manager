@@ -176,8 +176,18 @@ async def match_tmdb(subject_id: int):
         }
     }
 
+def _bgm_info_from_detail(bgm_item: dict, subject_id: int) -> dict:
+    """从 Bangumi 条目详情构造 bgm 身份订阅所需信息。"""
+    return {
+        "title": bgm_item.get("title") or bgm_item.get("original_title") or "",
+        "subject_id": subject_id,
+        "poster_path": bgm_item.get("poster_path"),
+        "total_episodes": bgm_item.get("total_episodes") or 0,
+    }
+
+
 @router.post("/one_click_subscribe/{subject_id}", summary="一键快速订阅")
-async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None):
+async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None, mode: str = "auto"):
     # ... (前置逻辑)
     # 3. 准备订阅模型
     # 获取默认客户端 (如果模板没指定)
@@ -192,12 +202,25 @@ async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None
     import logging
     logger = logging.getLogger("BGM-Link")
     
-    logger.info(f"📌 开始订阅 Bangumi ID={subject_id}" + (f" (模板ID: {template_id})" if template_id else " (默认模板)"))
+    logger.info(f"📌 开始订阅 Bangumi ID={subject_id} (模式={mode})" + (f" (模板ID: {template_id})" if template_id else " (默认模板)"))
     
-    match_res = await match_tmdb(subject_id)
-    if not match_res.get("success"):
-        logger.warning(f"❌ 订阅失败 Bangumi ID={subject_id}: 自动建立 TMDB 映射失败，将回退至手动设置")
-        return {"success": False, "message": "匹配失败，请尝试手动添加"}
+    mode = (mode or "auto").lower()
+    if mode not in ("auto", "tmdb", "bgm"):
+        mode = "auto"
+
+    if mode == "bgm":
+        bgm_item = await BangumiProvider.get_subject_details(subject_id)
+        if not bgm_item:
+            logger.warning(f"❌ 订阅失败 Bangumi ID={subject_id}: Bangumi 条目未找到")
+            raise HTTPException(status_code=404, detail="Bangumi 条目未找到")
+        match_res = {"success": False, "bgm_info": _bgm_info_from_detail(bgm_item, subject_id)}
+    else:
+        match_res = await match_tmdb(subject_id)
+
+    is_bgm_only = not match_res.get("success")
+    if is_bgm_only and mode == "tmdb":
+        logger.warning(f"❌ 订阅失败 Bangumi ID={subject_id}: 未匹配到 TMDB（模式=仅 TMDB）")
+        return {"success": False, "message": "未匹配到 TMDB 条目，无法按 TMDB 订阅（可换用 BGMID 订阅）"}
 
     # 2. 获取配置模板
     target_tmpl = None
@@ -211,19 +234,8 @@ async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None
     default_client = ClientManager.get_client()
     default_client_id = default_client.config.get('id') if default_client else None
 
-    sub = Subscription(
-        tmdb_id=match_res['tmdb_id'],
-        media_type=match_res['media_type'],
-        title=match_res['title'],
-        year=match_res.get('year'), # [Fix] 保存年份
-        poster_path=match_res['poster_path'],
-        season=match_res['season'],
-        # ... (后续保持不变)
-        start_episode=1,
-        end_episode=match_res['total_episodes'],
-        bangumi_id=str(subject_id),
-        enabled=True,
-        # --- 以下来自模板或默认值 ---
+    # 模板/默认值字段，TMDB 与 BGM 两条路径共用
+    tmpl_fields = dict(
         target_client_id=target_tmpl.target_client_id if target_tmpl else default_client_id,
         save_path=target_tmpl.save_path if target_tmpl else None,
         category=target_tmpl.category if target_tmpl else "Anime",
@@ -238,7 +250,54 @@ async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None
         filter_effect=target_tmpl.filter_effect if target_tmpl else None,
         filter_platform=target_tmpl.filter_platform if target_tmpl else None,
         include_keywords=target_tmpl.include_keywords if target_tmpl else None,
-        exclude_keywords=target_tmpl.exclude_keywords if target_tmpl else None
+        exclude_keywords=target_tmpl.exclude_keywords if target_tmpl else None,
+    )
+
+    if is_bgm_only:
+        # 回退：以 BGM 身份直接订阅（tmdb_id 置空、季号锁定 1；仅 AniBT/bgm 源可匹配追更）
+        bgm_info = match_res.get("bgm_info") or {}
+        title = bgm_info.get("title") or ""
+        if not title:
+            logger.warning(f"❌ 订阅失败 Bangumi ID={subject_id}: 无法解析 Bangumi 条目信息")
+            return {"success": False, "message": "Bangumi 条目信息不完整，请手动添加"}
+
+        sub = Subscription(
+            tmdb_id="",
+            media_type="tv",
+            title=title,
+            year=None,
+            poster_path=bgm_info.get("poster_path"),
+            season=1,
+            start_episode=1,
+            end_episode=bgm_info.get("total_episodes") or 0,
+            bangumi_id=str(subject_id),
+            enabled=True,
+            **tmpl_fields,
+        )
+
+        await SubscriptionManager.save_subscription(sub)
+        await notification_manager.notify_sub_added(sub)
+        logger.info(
+            f"✅ 一键订阅成功(BGM身份): {sub.title} (BGM={subject_id}, S1 E1-{sub.end_episode or '不限'})"
+        )
+        log_audit("订阅", "一键订阅", f"已按 BGM 身份订阅 Bangumi:{subject_id}: {sub.title}")
+        return {
+            "success": True,
+            "message": f"已按 BGM 身份订阅《{title}》（未匹配到 TMDB，仅 AniBT 源可自动追更）",
+        }
+
+    sub = Subscription(
+        tmdb_id=match_res['tmdb_id'],
+        media_type=match_res['media_type'],
+        title=match_res['title'],
+        year=match_res.get('year'), # [Fix] 保存年份
+        poster_path=match_res['poster_path'],
+        season=match_res['season'],
+        start_episode=1,
+        end_episode=match_res['total_episodes'],
+        bangumi_id=str(subject_id),
+        enabled=True,
+        **tmpl_fields,
     )
 
     # 4. 保存订阅
@@ -258,20 +317,21 @@ async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None
 class BatchSubRequest(BaseModel):
     subject_ids: List[int]
     template_id: Optional[int] = None
+    mode: str = "auto"
 
 @router.post("/batch_subscribe", summary="批量订阅每日放送")
 async def batch_subscribe(req: BatchSubRequest):
     """
-    批量执行 Bangumi 订阅任务。
+    批量执行 Bangumi 订阅任务。mode: auto=自动（TMDB 优先，失败回退 BGMID）/ tmdb=仅 TMDB / bgm=仅 BGMID
     """
     import logging
     logger = logging.getLogger("BGM-Link")
     
     results = {"success": 0, "failed": 0, "details": []}
-    logger.info(f"📦 批量订阅开始，共 {len(req.subject_ids)} 个番剧" + (f" (模板ID: {req.template_id})" if req.template_id else " (默认模板)"))
+    logger.info(f"📦 批量订阅开始，共 {len(req.subject_ids)} 个番剧 (模式={req.mode})" + (f" (模板ID: {req.template_id})" if req.template_id else " (默认模板)"))
     for sid in req.subject_ids:
         try:
-            res = await one_click_subscribe(sid, template_id=req.template_id)
+            res = await one_click_subscribe(sid, template_id=req.template_id, mode=req.mode)
             if res.get("success"):
                 results["success"] += 1
             else:
