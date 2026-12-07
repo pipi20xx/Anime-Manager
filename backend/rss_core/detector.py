@@ -41,8 +41,9 @@ class RssDetector:
                 content = resp.content
             
             if "anibt.net" in rss_url.lower():
-                from anibt import parse_entries as parse_anibt_entries
-                return parse_anibt_entries(content), None
+                from anibt import parse_entries as parse_anibt_entries, ensure_catalog
+                episode_map = await ensure_catalog()
+                return parse_anibt_entries(content, episode_map=episode_map), None
 
             parsed = feedparser.parse(content)
             entries = []

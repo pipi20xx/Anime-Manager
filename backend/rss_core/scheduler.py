@@ -63,6 +63,12 @@ async def refresh_all_feeds():
 
     subscriptions = await SubscriptionManager.get_subscriptions(enabled_only=True)
 
+    # AniBT 季度目录缓存（组号跨季自动回卷用）：本次刷新只拉/读一次
+    anibt_episode_map = {}
+    if any(getattr(f, 'provider', 'generic') == 'anibt' for f in active_feeds):
+        from anibt import ensure_catalog
+        anibt_episode_map = await ensure_catalog()
+
     total_new_items = 0
     total_matched = 0
     # [Fix] 3. 循环处理：每一步操作（保存、识别、匹配）内部均有独立事务管理，不再包裹大 session
@@ -85,7 +91,7 @@ async def refresh_all_feeds():
 
             if getattr(feed, 'provider', 'generic') == ANIBT_PROVIDER:
                 # AniBT 站点源：结构化标签解析（含 site_facts），不经过 feedparser
-                raw_entries = parse_anibt_entries(content)
+                raw_entries = parse_anibt_entries(content, episode_map=anibt_episode_map)
                 raw_count = len(raw_entries)
                 entries = []
                 filtered_count = 0

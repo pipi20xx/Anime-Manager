@@ -278,10 +278,41 @@ def _episode_from_key(episode_key: Any, episode: Any) -> Optional[str]:
     return str(ep_int) if ep_int is not None else None
 
 
-def build_site_facts(meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _apply_season_rollover(episode: Optional[str], season_episodes: Optional[int]) -> Optional[str]:
+    """按本季总集数做自动回卷：组号 > 本季总集数时取模映射回 1..N。
+
+    - 单集：49 -> ((49-1) % 12) + 1 = 1
+    - 区间：49-60 -> 1-12
+    - 组号 <= 本季总集数：不变（保持 1..N 或原始区间）
+    """
+    if not episode or not season_episodes or season_episodes <= 0:
+        return episode
+
+    if "-" in episode:
+        try:
+            begin, end = episode.split("-", 1)
+            b, e = int(begin), int(end)
+        except ValueError:
+            return episode
+        if b <= season_episodes:
+            return episode
+        offset = ((b - 1) // season_episodes) * season_episodes
+        return f"{b - offset}-{e - offset}"
+
+    num = _int_or_none(episode)
+    if num is not None and num > season_episodes:
+        return str(((num - 1) % season_episodes) + 1)
+    return episode
+
+
+def build_site_facts(
+    meta: Dict[str, Any],
+    season_episodes: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
     """把 AniBT 条目元数据构造成 final_result 形状的站点事实。
 
     身份不完整（缺 bgmId）时返回 None，由调用方回退常规识别。
+    season_episodes 为 AniBT 季度目录缓存中的本季总集数，用于跨季组号的自动回卷。
     """
     bgm_id = _int_or_none(meta.get("bgm_id"))
     if bgm_id is None:
@@ -294,7 +325,10 @@ def build_site_facts(meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     unknown_tags = [t for t in tags if t and _norm_key(t) not in known_tag_set]
 
     title = meta.get("anime_title") or meta.get("anime_title_english") or meta.get("release_title")
-    episode = _episode_from_key(meta.get("episode_key"), meta.get("episode"))
+    episode = _apply_season_rollover(
+        _episode_from_key(meta.get("episode_key"), meta.get("episode")),
+        season_episodes,
+    )
 
     facts: Dict[str, Any] = {
         "bgm_id": bgm_id,

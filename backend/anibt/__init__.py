@@ -19,6 +19,7 @@ from .constants import (
 from .fields import build_site_facts
 from .parser import parse_entries
 from .urls import build_rss_url, resolve_feed_url
+from .season_catalog import ensure_catalog
 
 __all__ = [
     "ANIBT_NS",
@@ -31,4 +32,5 @@ __all__ = [
     "parse_entries",
     "build_rss_url",
     "resolve_feed_url",
+    "ensure_catalog",
 ]

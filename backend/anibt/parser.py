@@ -93,11 +93,13 @@ def _extract_item_meta(item: ET.Element) -> Dict[str, Any]:
     return meta
 
 
-def parse_entries(content: bytes) -> List[Dict[str, Any]]:
+def parse_entries(content: bytes, episode_map: Optional[Dict[int, int]] = None) -> List[Dict[str, Any]]:
     """解析 AniBT RSS，返回通用 entries 列表（含 site_facts）。
 
     entry 形状与 rss_core.scheduler 的通用解析一致：
     {title, link, fallback_link, description, guid, pub_date, site_facts, bgm_id, bgm_title}
+
+    episode_map: 可选 {bgm_id: 本季总集数}，用于跨季组号的自动回卷（见 fields._apply_season_rollover）。
     """
     root = ET.fromstring(content)
     entries: List[Dict[str, Any]] = []
@@ -118,7 +120,15 @@ def parse_entries(content: bytes) -> List[Dict[str, Any]]:
             if not guid:
                 guid = _norm_guid(link)
 
-            site_facts = build_site_facts(meta)
+            season_episodes = None
+            try:
+                bgm_raw = meta.get("bgm_id")
+                if bgm_raw and episode_map:
+                    season_episodes = episode_map.get(int(bgm_raw))
+            except (TypeError, ValueError):
+                season_episodes = None
+
+            site_facts = build_site_facts(meta, season_episodes=season_episodes)
 
             entries.append({
                 "title": title,
