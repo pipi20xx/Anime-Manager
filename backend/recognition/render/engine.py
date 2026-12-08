@@ -65,7 +65,14 @@ class RenderEngine:
             return expression
 
     @staticmethod
-    async def apply_rules(data: Dict[str, Any], raw_filename: str, rules: List[str], logger_logs: List[str], api_key: str) -> Dict[str, Any]:
+    async def apply_rules(data: Dict[str, Any], raw_filename: str, rules: List[str], logger_logs: List[str], api_key: str, text_only: bool = False) -> Dict[str, Any]:
+        """执行渲染词。
+
+        text_only=True 时只执行「纯文本替换」（pattern => 文本），跳过所有会改季/集号、
+        TMDB 身份、偏移定位、分季注入等元数据规则。用于种子清单复用场景：冻结事实里的
+        季/集号是权威值（普通源已在 RSS 识别时渲染过，AniBT 直通用站点绝对集号），
+        不能再被渲染词二次改写，只允许替换词美化 processed_name。
+        """
         meta = data["raw_meta"]
         tmdb_match = data.get("tmdb_match")
         if "tags" not in meta: meta["tags"] = []
@@ -148,6 +155,8 @@ class RenderEngine:
             try:
                 # --- Mode: Offset Locator (A <> B >> Expr) ---
                 if " <> " in actual_line and " >> " in actual_line:
+                    if text_only:
+                        skip_count += 1; continue
                     parts = actual_line.split(" >> ", 1)
                     formula, locators = parts[1].strip(), parts[0].split(" <> ")
                     if len(locators) == 2:
@@ -166,6 +175,8 @@ class RenderEngine:
 
                 # --- Mode: Conditional / Expert (@?{...}) ---
                 if actual_line.startswith("@?{"):
+                    if text_only:
+                        skip_count += 1; continue
                     if " => " not in actual_line: continue
                     parts = actual_line.split(" => ", 1)
                     src_match = re.search(r"\{\[(.*?)\]\}", parts[0])
@@ -237,6 +248,9 @@ class RenderEngine:
                     pattern_str, replacement = actual_line.split(" => ", 1)
                     pattern_str, replacement, chain_rules = pattern_str.strip(), replacement.strip(), None
                     if replacement.startswith("&&"): chain_rules, replacement = replacement[2:].strip(), ""
+                    # text_only：只允许纯文本翻译，{[...]} 元数据修改与 && 链式规则一律跳过
+                    if text_only and (chain_rules is not None or (replacement.startswith("{[") and replacement.endswith("]}"))):
+                        skip_count += 1; continue
                     
                     if replacement.startswith("{[") and replacement.endswith("]}"):
                         match = re.search(pattern_str, raw_filename, flags=re.I)

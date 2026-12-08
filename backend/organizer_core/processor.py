@@ -544,7 +544,10 @@ class FileProcessor:
                 v_size = None
                 if task.get("use_recognized_manifest"):
                     v_size = await FileProcessor._file_size_for_match(v_path, task, source_via)
-                manifest_hit = await TorrentManifestResolver.resolve(v_path, task, v_size=v_size)
+                manifest_hit = await TorrentManifestResolver.resolve(
+                    v_path, task, v_size=v_size,
+                    all_render=all_render, api_key=context["api_key"],
+                )
                 if manifest_hit:
                     result_data, recog_logs = manifest_hit
                     used_manifest = True
