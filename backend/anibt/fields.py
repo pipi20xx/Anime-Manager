@@ -4,7 +4,8 @@
 - 只做“站点事实直填”：把 anibt:* 结构化标签转成项目 final_result 形状；
 - 绝不参与集数身份判定：episode 来自 anibt:episodeKey（缺失回退 anibt:episode），
   标题身份来自 anibt:animeTitle；
-- 走 bgmId 身份，没有季概念：season 锁定为 1，不做任何季号判断；
+- 类型按 episodeKey 保守分流（其余一律当剧集，不做季号推算）：
+  MOVIE → 电影（无集号）；SP → 剧集 Season 0（特典）；纯数字/N-M/ONA/OVA 等 → 剧集 S1；
 - 单个坏值丢弃并留原始值，绝不整条失败。
 
 映射表入口（本文件）：
@@ -327,24 +328,38 @@ def build_site_facts(
     unknown_tags = [t for t in tags if t and _norm_key(t) not in known_tag_set]
 
     title = meta.get("anime_title") or meta.get("anime_title_english") or meta.get("release_title")
-    episode = _apply_season_rollover(
-        _episode_from_key(meta.get("episode_key"), meta.get("episode")),
-        season_episodes,
-    )
+    episode_key = str(meta.get("episode_key") or "").strip().upper()
+
+    if episode_key == "MOVIE":
+        # 站点明确标注电影：媒体类型为 movie，电影没有集号/季概念
+        media_type, category, season, episode, is_batch = "movie", "电影", 1, None, False
+    elif episode_key == "SP":
+        # 站点标注特典：归剧集的 Season 0（Emby 的 Specials），集号取站点给定值（站点给 0 即 0）
+        media_type, category, season = "tv", "剧集", 0
+        sp_ep = _int_or_none(meta.get("episode"))
+        episode = str(sp_ep) if sp_ep is not None else None
+        is_batch = False
+    else:
+        # 其余（纯数字 / N-M 区间 / ONA / OVA …）保持原逻辑：一律按剧集处理
+        media_type, category, season = "tv", "剧集", 1
+        episode = _apply_season_rollover(
+            _episode_from_key(meta.get("episode_key"), meta.get("episode")),
+            season_episodes,
+        )
+        # 区间/合集由 normalize_facts 拆分（"13-24" -> episode=13/end_episode=24/is_batch）
+        is_batch = bool(episode and "-" in episode)
 
     facts: Dict[str, Any] = {
         "bgm_id": bgm_id,
         "bgm_title": title,
         "title": title,
         "tmdb_id": None,
-        "media_type": "tv",
-        "category": "剧集",
-        # bgmId 身份没有季概念，季号锁定为 1
-        "season": 1,
+        "media_type": media_type,
+        "category": category,
+        "season": season,
         "year": str(season_year) if season_year else None,
         "episode": episode,
-        # 区间/合集由 normalize_facts 拆分（"13-24" -> episode=13/end_episode=24/is_batch）
-        "is_batch": bool(episode and "-" in episode),
+        "is_batch": is_batch,
         "resolution": map_resolution(meta.get("resolution")),
         "team": meta.get("group_name"),
         "source": map_source(tags),

@@ -153,7 +153,9 @@ def to_final_result(facts: Dict[str, Any], episode: Optional[int], filename: str
     """构造与 recognize_full 的 final_result 形状一致的结果，供 Renamer 与后续流程零改动使用。"""
     media_type = facts.get("media_type") or "tv"
     category = "电影" if media_type == "movie" else "剧集"
-    season = _int_or_none(facts.get("season")) or 1
+    # 注意：不能用 `or 1`，否则特典的 season=0 会被吞成 1（变回正片 S1）
+    season_raw = _int_or_none(facts.get("season"))
+    season = season_raw if season_raw is not None else 1
     ep_str = str(int(episode)) if episode is not None else ""
 
     return {
