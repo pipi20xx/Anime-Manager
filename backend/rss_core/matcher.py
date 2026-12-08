@@ -153,6 +153,7 @@ class Matcher:
         
         info_hash = Matcher._parse_magnet_infohash(download_link) if download_link.startswith('magnet:') else None
         last_content: Optional[bytes] = None  # 本次成功推送所用直链种子的字节；磁力链保持 None
+        manifest_hash: Optional[str] = None  # 已写清单的 info_hash；清单在「.torrent 解析成功」时写，与推送成败无关
         
         client = ClientManager.get_client(client_id)
         if not client:
@@ -171,7 +172,7 @@ class Matcher:
 
         async def try_download(link: str, is_fallback: bool = False) -> Tuple[bool, Optional[str], str]:
             """尝试下载并推送到客户端，返回 (是否成功, InfoHash, 错误信息)"""
-            nonlocal info_hash, last_content
+            nonlocal info_hash, last_content, manifest_hash
             last_content = None
 
             prefix = "[备用链接] " if is_fallback else ""
@@ -195,6 +196,11 @@ class Matcher:
                     return False, None, error_msg
                 last_content = content
                 candidate_hash = Matcher._compute_torrent_infohash(content) or candidate_hash
+                # 清单只依赖 .torrent 字节 + 识别事实 + save_path，和「是否推送成功」毫无关系：
+                # 只要解析成功就立刻落库。这样即使推送超时/失败/重试，整理侧也一定能命中，
+                # 不会出现「文件已下完但清单还没写、整理先跑掉」的时序问题。
+                if candidate_hash:
+                    await _maybe_write_manifest(candidate_hash)
 
             # 推送前去重:同一资源可能同时出现在多个订阅源/站点(guid 不同,is_downloaded 拦不住),
             # 客户端已有相同 infohash 时按成功处理,不再重复推送
@@ -208,14 +214,12 @@ class Matcher:
 
             if link.startswith('magnet:'):
                 success, msg = await asyncio.to_thread(client.add_torrent, link, is_file=False, **kwargs)
-                if not success:
-                    await notification_manager.notify_client_push_failed(title, client.name, msg)
-                    return False, None, msg
             else:
                 success, msg = await asyncio.to_thread(client.add_torrent, content, is_file=True, **kwargs)
-                if not success:
-                    await notification_manager.notify_client_push_failed(title, client.name, msg)
-                    return False, None, msg
+
+            if not success:
+                await notification_manager.notify_client_push_failed(title, client.name, msg)
+                return False, None, msg
 
             if success:
                 info_hash = candidate_hash
@@ -241,23 +245,27 @@ class Matcher:
                 return False, None, msg or "未知错误"
 
         async def _maybe_write_manifest(result_hash: Optional[str]) -> None:
-            """推送成功后按订阅源开关写种子清单；磁力链（无字节）自动跳过。
+            """按订阅源开关写种子清单；磁力链（无字节）自动跳过。幂等：一次推送只写一次。
 
-            任何失败都不能影响已成功的下载结果，因此整体兜底 try/except。
+            写清单与推送结果解耦——只要拿到了合法的 .torrent 字节和 info_hash 就写，
+            推送成功与否不影响清单；写入失败也绝不能影响下载主流程，整体兜底 try/except。
             """
+            nonlocal manifest_hash
+            if not last_content or not result_hash or manifest_hash == result_hash:
+                return
+            manifest_hash = result_hash  # 先置位，避免同一推送内主/备链接或成功分支重复写
             try:
-                if last_content and result_hash:
-                    from torrent_manifest import TorrentManifestWriter
-                    await TorrentManifestWriter.write_from_push(
-                        torrent_content=last_content,
-                        info_hash=result_hash,
-                        save_path=rule.save_path,
-                        client_id=rule.target_client_id,
-                        title=title,
-                        guid=guid,
-                        feed_id=feed_id,
-                        task_id=task_id,
-                    )
+                from torrent_manifest import TorrentManifestWriter
+                await TorrentManifestWriter.write_from_push(
+                    torrent_content=last_content,
+                    info_hash=result_hash,
+                    save_path=rule.save_path,
+                    client_id=rule.target_client_id,
+                    title=title,
+                    guid=guid,
+                    feed_id=feed_id,
+                    task_id=task_id,
+                )
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f"种子清单写入异常（忽略，不影响下载结果）: {exc}")
 
