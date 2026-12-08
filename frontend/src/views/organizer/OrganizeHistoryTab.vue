@@ -306,6 +306,11 @@ function getTmdbUrl(item: any): string {
   return `https://www.themoviedb.org/${type}/${item.tmdb_id}`
 }
 
+function getBangumiUrl(item: any): string {
+  if (!item.bgm_id) return ''
+  return `https://bangumi.tv/subject/${item.bgm_id}`
+}
+
 // --- 无限滚动（与元数据资产同款：IntersectionObserver 哨兵触底自动加载） ---
 const historySentinelRef = ref<HTMLElement | null>(null)
 let historyObserver: IntersectionObserver | null = null
@@ -577,6 +582,15 @@ defineExpose({ fetchHistory })
               class="meta-tag meta-tag--tmdb"
             >
               TMDB: {{ item.tmdb_id }}
+            </MetaTag>
+            <MetaTag
+              v-if="item.bgm_id"
+              label="BGM ID"
+              :href="getBangumiUrl(item)"
+              target="_blank"
+              class="meta-tag meta-tag--bgm"
+            >
+              BGM: {{ item.bgm_id }}
             </MetaTag>
           </div>
           <div class="d-flex align-center ga-1 flex-shrink-0">

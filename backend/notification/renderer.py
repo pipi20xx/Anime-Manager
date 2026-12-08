@@ -180,6 +180,17 @@ class NotificationRenderer:
             s = s[:limit] + "..."
         return _html.escape(s, quote=False)
 
+    @staticmethod
+    def _id_text(d: dict) -> str:
+        """入库通知「影号」显示：优先 TMDB，其次 BGM（BGM 直通时 tmdb 为空）。"""
+        tmdb_id = d.get("tmdb_id")
+        if tmdb_id:
+            return str(tmdb_id)
+        bgm_id = d.get("bgm_id")
+        if bgm_id:
+            return f"BGM: {bgm_id}"
+        return "-"
+
     # ────────────────────────────────────────────────────────
     # 事件专属排版
     # ────────────────────────────────────────────────────────
@@ -396,7 +407,7 @@ class NotificationRenderer:
         lines = [
             f"🎬 <b>{tmdb_title} ({year}) {s_str}{ep_display} 已入库</b>\n"
             f"📚 <b>类型：</b>{category}\n"
-            f"🆔 <b>影号：</b>{tmdb_id}\n"
+            f"🆔 <b>影号：</b>{self._id_text(d)}\n"
             f"🌍 <b>产地：</b>{origin_country}\n"
             f"📊 <b>质量：</b>{resolution}\n"
             f"💿 <b>介质：</b>{source}\n"
@@ -449,7 +460,7 @@ class NotificationRenderer:
         return (
             f"{title_line}\n"
             f"📚 <b>类型：</b>{category}\n"
-            f"🆔 <b>影号：</b>{tmdb_id}\n"
+            f"🆔 <b>影号：</b>{self._id_text(d)}\n"
             f"🌍 <b>产地：</b>{origin_country}\n"
             f"📊 <b>质量：</b>{resolution}\n"
             f"💿 <b>介质：</b>{source}\n"

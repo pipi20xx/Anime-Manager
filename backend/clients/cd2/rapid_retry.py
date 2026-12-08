@@ -309,6 +309,7 @@ class RapidUploadRetryManager:
             source_via="local", target_via="cd2",
             filename=meta.get("filename"),
             tmdb_id=str(final.get("tmdb_id")) if final.get("tmdb_id") else None,
+            bgm_id=str(final.get("bgm_id")) if final.get("bgm_id") else None,
             title=final.get("title"), season=final.get("season"),
             episode=str(final.get("episode")) if final.get("episode") else None,
             media_type=final.get("category"),

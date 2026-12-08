@@ -256,6 +256,27 @@ async def init_db():
     
     await migrate_columns()
 
+    # [数据迁移] 整理历史补 BGM ID：bgm_id 列新增前入库的老记录（tmdb_id 为空 = BGM 直通）
+    # 用同名且 bgm_id 唯一的文件哈希回填，幂等（只补 bgm_id 为空的行）。
+    try:
+        async with engine.begin() as conn:
+            res = await conn.execute(text("""
+                UPDATE public.organize_history oh
+                SET bgm_id = sub.bgm_id::text
+                FROM (
+                    SELECT title, MIN(bgm_id) AS bgm_id
+                    FROM public.file_hashes
+                    WHERE bgm_id IS NOT NULL
+                    GROUP BY title
+                    HAVING COUNT(DISTINCT bgm_id) = 1
+                ) sub
+                WHERE oh.bgm_id IS NULL
+                  AND oh.tmdb_id IS NULL
+                  AND oh.title = sub.title;
+            """))
+        print(f"[AutoMigrate] organize_history.bgm_id 历史回填完成: {getattr(res, 'rowcount', '?')} 行")
+    except Exception as e:
+        print(f"[AutoMigrate] organize_history.bgm_id 历史回填跳过: {e}")
     # [类型迁移] file_hashes.file_size: INTEGER -> BIGINT (支持 >2GB 文件)
     try:
         async with engine.begin() as conn:

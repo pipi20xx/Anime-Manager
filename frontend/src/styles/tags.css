@@ -110,6 +110,15 @@
   background: #43a047 !important;
 }
 
+/* --- BGM (Bangumi) ID 链接 — 粉色 --- */
+.meta-tag--bgm {
+  background: #d81b60 !important;
+  color: #fff !important;
+}
+.v-theme--light .meta-tag--bgm {
+  background: #ec407a !important;
+}
+
 /* --- 已订阅 — 信息蓝 --- */
 .meta-tag--subscribed {
   background: #0288d1 !important;

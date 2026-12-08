@@ -314,6 +314,7 @@ class OrganizeHistory(SQLModel, table=True):
     target_path: Optional[str] = None
     filename: str
     tmdb_id: Optional[str] = None
+    bgm_id: Optional[str] = None  # BGM 直通/仅 Bangumi 身份时的 Bangumi ID（tmdb_id 为空时展示）
     title: Optional[str] = None
     season: Optional[int] = None
     episode: Optional[str] = None
