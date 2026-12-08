@@ -5,7 +5,9 @@
 ``(success: bool, message: str, message_id: int | None)``。
 """
 import asyncio
+import html
 import logging
+import re
 from typing import Optional, Dict, List, Tuple
 
 import httpx
@@ -21,6 +23,20 @@ logger = logging.getLogger("Notification")
 # Telegram 消息长度限制（留余量：emoji 等字符按 UTF-16 计数会略多于 Python len）
 TG_TEXT_LIMIT = 4000
 TG_CAPTION_LIMIT = 960
+
+
+def _strip_html_tags(text: str) -> str:
+    """把一段渲染好的 HTML 转成干净的纯文本。
+
+    仅在 Telegram HTML 解析失败、改用纯文本重发时使用：若直接发原串，
+    用户会在消息里看到 ``<b>``、``<br>`` 等原始标签。这里把 ``<br>`` 还原成换行、
+    去掉其余标签并还原 HTML 实体。
+    """
+    if not text:
+        return text
+    s = re.sub(r"(?i)<\s*br\s*/?\s*>\s*", "\n", text)
+    s = re.sub(r"<[^>]*>", "", s)
+    return html.unescape(s)
 
 
 def _split_text(text: str, limit: int) -> List[str]:
@@ -190,9 +206,14 @@ class TelegramNotifier:
                 continue
 
             if resp.status_code == 400 and payload.get("parse_mode") and attempt == 0:
-                # HTML 实体解析失败（如分片切坏了标签）：退化为纯文本重发，避免消息丢失
+                # HTML 实体解析失败（如出现 Telegram 不支持的 <br> 等标签）：退化为纯文本重发，避免消息丢失。
+                # 重发前务必剥掉所有 HTML 标签，否则用户会在消息里看到 <b>/<br> 之类的原始标签。
                 logger.warning(f"Telegram HTML 解析失败，尝试纯文本重发: {resp.text[:200]}")
                 fallback = {k: v for k, v in payload.items() if k != "parse_mode"}
+                if "caption" in fallback:
+                    fallback["caption"] = _strip_html_tags(fallback["caption"])
+                if "text" in fallback:
+                    fallback["text"] = _strip_html_tags(fallback["text"])
                 resp = await client.post(url, json=fallback)
                 if resp.status_code == 200:
                     message_id = resp.json().get("result", {}).get("message_id")

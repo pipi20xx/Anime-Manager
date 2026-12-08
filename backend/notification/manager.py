@@ -547,6 +547,9 @@ class NotificationManager:
             if group is None:
                 # 首次出现：提取该番剧的公共信息
                 photo_url = self.get_image_url(final_res.get("poster_path"))
+                # BGM 直通/仅 Bangumi 身份没有 TMDB 海报，用 Bangumi 封面兜底
+                if not photo_url and final_res.get("bgm_id"):
+                    photo_url = await self._resolve_bangumi_poster(final_res.get("bgm_id"))
                 group = {
                     "info": {
                         "title": final_res.get("title", "Unknown"),
@@ -596,6 +599,9 @@ class NotificationManager:
     async def _send_organize_single(self, final_res: dict) -> None:
         """直接发送单条入库通知（电影等不聚合的类型）。"""
         photo_url = self.get_image_url(final_res.get("poster_path"))
+        # BGM 直通/仅 Bangumi 身份没有 TMDB 海报，用 Bangumi 封面兜底
+        if not photo_url and final_res.get("bgm_id"):
+            photo_url = await self._resolve_bangumi_poster(final_res.get("bgm_id"))
         await self.send(Notification(
             event_type=NotificationEvent.ORGANIZE_COMPLETE,
             data={
@@ -757,60 +763,52 @@ class NotificationManager:
         except Exception:
             formatted_date = date_str[:19].replace('T', ' ')
 
-        if overview and len(overview) > 150:
-            overview = overview[:150] + "..."
+        # overview 的清洗与 150 字截断在渲染器 _render_library_new 里统一处理
+        # （需要先去除 <br> 等 Telegram 不支持的标签再截断，避免把标签切一半）。
 
-        # 图片处理：优先寻找本地 fanart.jpg
+        # 图片处理：TMDB → Bangumi 依次兜底
+        # BGM 直通/仅 Bangumi 身份的条目没有 TMDB ID、也没有本地海报文件，
+        # 必须用 Emby 上报的 ProviderIds.Bangumi 到 Bangumi 取封面，否则只能发纯文本。
         photo_url = None
-        if path:
-            try:
-                current_dir = os.path.dirname(path)
-                search_dirs = [current_dir]
-                p1 = os.path.dirname(current_dir)
-                if p1:
-                    search_dirs.append(p1)
-                p2 = os.path.dirname(p1)
-                if p2:
-                    search_dirs.append(p2)
 
-                for d in search_dirs:
-                    if not os.path.isdir(d):
-                        continue
-                    for img_name in ["fanart.jpg", "backdrop.jpg", "poster.jpg", "folder.jpg"]:
-                        img_path = os.path.join(d, img_name)
-                        if os.path.exists(img_path):
-                            from urllib.parse import quote
-                            photo_url = f"/api/system/img?path={quote(img_path)}"
-                            break
-                    if photo_url:
-                        break
+        # 1) TMDB（有 TMDB ID 时优先，横向海报质量最好）
+        tmdb_id = (item.get("ProviderIds") or {}).get("Tmdb")
+        if not tmdb_id and path:
+            match = re.search(r"\[tmdbid=(\d+)\]", path)
+            if match:
+                tmdb_id = match.group(1)
+        if tmdb_id:
+            try:
+                from recognition.data_provider.tmdb.client import TMDBProvider
+                provider = TMDBProvider()
+                m_type = "tv" if is_tv else "movie"
+                details = await provider.get_subject_details(str(tmdb_id), m_type)
+                if details and details.get("backdrop_path"):
+                    bp = details.get("backdrop_path")
+                    if "path=" in bp:
+                        from urllib.parse import parse_qs, urlparse
+                        qs = parse_qs(urlparse(bp).query)
+                        if "path" in qs:
+                            bp = qs["path"][0]
+                    photo_url = self.get_image_url(bp)
             except Exception:
                 pass
 
-        # 本地没找到，尝试 TMDB
+        # 2) Bangumi（BGM 直通 / 仅 Bangumi 身份：ProviderIds.Bangumi 或 ExternalUrls 里的 bangumi 链接）
         if not photo_url:
-            tmdb_id = item.get("ProviderIds", {}).get("Tmdb")
-            if not tmdb_id and path:
-                match = re.search(r"\[tmdbid=(\d+)\]", path)
-                if match:
-                    tmdb_id = match.group(1)
+            bangumi_id = (item.get("ProviderIds") or {}).get("Bangumi")
+            if not bangumi_id:
+                for eu in (item.get("ExternalUrls") or []):
+                    if str(eu.get("Name", "")).strip().lower() == "bangumi":
+                        _m = re.search(r"/subject/(\d+)", eu.get("Url", "") or "")
+                        if _m:
+                            bangumi_id = _m.group(1)
+                            break
+            if bangumi_id:
+                photo_url = await self._resolve_bangumi_poster(bangumi_id)
 
-            if tmdb_id:
-                try:
-                    from recognition.data_provider.tmdb.client import TMDBProvider
-                    provider = TMDBProvider()
-                    m_type = "tv" if is_tv else "movie"
-                    details = await provider.get_subject_details(str(tmdb_id), m_type)
-                    if details and details.get("backdrop_path"):
-                        bp = details.get("backdrop_path")
-                        if "path=" in bp:
-                            from urllib.parse import parse_qs, urlparse
-                            qs = parse_qs(urlparse(bp).query)
-                            if "path" in qs:
-                                bp = qs["path"][0]
-                        photo_url = self.get_image_url(bp)
-                except Exception:
-                    pass
+        # 3) 本地 fanart.jpg：应用没有对外可访问域名，/api/system/img 是相对路径，
+        #    Telegram 拉不到，强行当图片发会 400 导致整条通知失败，因此不再用本地兜底。
 
         return await self.send(Notification(
             event_type=NotificationEvent.LIBRARY_NEW,
@@ -824,6 +822,27 @@ class NotificationManager:
             },
             image_url=photo_url,
         ))
+
+    async def _resolve_bangumi_poster(self, bangumi_id: Any) -> Optional[str]:
+        """按 Bangumi 条目 ID 解析公网封面 URL（供 BGM 直通等无 TMDB 身份的入库通知使用）。
+
+        复用 BangumiProvider.get_subject_details 拿到 poster_path（形如
+        ``/api/system/bgm_img?url=...``），再经 get_image_url 还原成 Telegram
+        可直接拉取的公开 https 地址（lain.bgm.tv）。
+        """
+        try:
+            bid = int(str(bangumi_id).strip())
+        except (ValueError, TypeError):
+            return None
+        try:
+            from recognition.data_provider.bangumi.client import BangumiProvider
+            details = await BangumiProvider.get_subject_details(bid)
+            if not details:
+                return None
+            return self.get_image_url(details.get("poster_path") or details.get("backdrop_path"))
+        except Exception as e:
+            logger.debug(f"[通知] 解析 Bangumi 封面失败 bgm_id={bangumi_id}: {e}")
+            return None
 
     async def notify_emby_deleted(self, payload: Any) -> None:
         """Emby 删除事件通知（聚合发送版）。

@@ -4,6 +4,8 @@
 渲染器从 ``Notification.data`` 读取扩展字段，按事件类型分发到对应的排版方法；
 未提供专属排版的事件回退到通用 minimal/default/detailed 样式。
 """
+import html as _html
+import re as _re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -160,6 +162,23 @@ class NotificationRenderer:
         else:
             e_str += "+"
         return f"🔢 <b>范围：</b>{s_str} {e_str}\n"
+
+    @staticmethod
+    def _safe_html(value, limit: int | None = None) -> str:
+        """把任意动态文本安全地嵌入 Telegram HTML 消息。
+
+        Emby/Bangumi 的剧情简介里常带 ``<br>`` 之类的标签，而 Telegram 的 HTML
+        parse_mode 并不支持 ``<br>``，会导致整条消息解析失败、回退成纯文本后把
+        ``<b>``/``<br>`` 原样显示给用户。这里统一处理：先解码实体，再把 ``<br>``
+        转成换行、去掉其余标签，最后转义 ``&<>``，保证只保留渲染器自身的格式标签。
+        """
+        s = str(value if value is not None else "")
+        s = _html.unescape(s)
+        s = _re.sub(r"(?i)<\s*br\s*/?\s*>\s*", "\n", s)
+        s = _re.sub(r"<[^>]*>", "", s)
+        if limit and len(s) > limit:
+            s = s[:limit] + "..."
+        return _html.escape(s, quote=False)
 
     # ────────────────────────────────────────────────────────
     # 事件专属排版
@@ -456,13 +475,15 @@ class NotificationRenderer:
 
     def _render_library_new(self, n: "Notification") -> str:
         d = n.data
-        category = d.get("category", "")
-        display_title = d.get("display_title", "")
-        se_info = d.get("se_info", "")
+        category = self._safe_html(d.get("category", ""))
+        display_title = self._safe_html(d.get("display_title", ""))
+        se_info = self._safe_html(d.get("se_info", ""))
         rating = d.get("rating")
-        rating_str = rating if rating else "暂无"
-        formatted_date = d.get("formatted_date", "未知")
-        overview = d.get("overview", "") or "暂无简介"
+        rating_str = self._safe_html(rating) if rating else "暂无"
+        formatted_date = self._safe_html(d.get("formatted_date", "未知"))
+        # 剧情简介可能来自 Bangumi（带 <br>），经 _safe_html 清洗为纯文本，
+        # 避免 Telegram HTML 解析失败、回退纯文本后把标签原样露出。
+        overview = self._safe_html(d.get("overview", "") or "暂无简介", limit=150)
         return (
             f"📺 <b>新入库 {category} {display_title} {se_info}</b>\n"
             f"⭐️ <b>评分：</b>{rating_str}/10\n"
