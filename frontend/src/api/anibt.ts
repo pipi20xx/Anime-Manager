@@ -48,6 +48,13 @@ export interface AniBtFile {
   size: number
   ext: string
   kind: string
+  episode_guess?: number | null
+}
+
+export interface AniBtFileOverride {
+  rel_path: string
+  episode?: number | null
+  skip?: boolean
 }
 
 export interface AniBtManifest {
@@ -67,6 +74,7 @@ export interface AniBtDownloadItem {
   guid?: string | null
   title: string
   facts?: Record<string, any>
+  file_overrides?: AniBtFileOverride[]
 }
 
 export interface AniBtDownloadRequest {

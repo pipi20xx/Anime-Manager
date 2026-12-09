@@ -16,6 +16,23 @@ METHOD_LABELS = {
 }
 
 
+def _find_file_entry(files: Optional[List[Dict[str, Any]]], v_path: str) -> Optional[Dict[str, Any]]:
+    """按磁盘路径在清单文件条目里定位对应文件（相对路径后缀优先，兜底同名文件）。"""
+    if not files:
+        return None
+    norm = (v_path or "").replace("\\", "/")
+    filename = os.path.basename(norm)
+    for file_entry in files:
+        rel = str(file_entry.get("rel_path") or "").replace("\\", "/")
+        if rel and (norm == rel or norm.endswith("/" + rel)):
+            return file_entry
+    for file_entry in files:
+        rel = str(file_entry.get("rel_path") or "").replace("\\", "/")
+        if os.path.basename(rel) == filename:
+            return file_entry
+    return None
+
+
 class TorrentManifestResolver:
     @staticmethod
     async def resolve(
@@ -62,7 +79,22 @@ class TorrentManifestResolver:
 
             facts = row.facts
             filename = os.path.basename(v_path)
-            episode = manifest_facts.resolve_episode(filename, facts)
+
+            # 优先使用「单文件手动集号 / 跳过」（合集人工指定），否则回退文件名解析
+            file_entry = _find_file_entry(row.files, v_path)
+            if file_entry and file_entry.get("skip"):
+                return (
+                    {"_manifest_skip": True, "final_result": {}, "raw_meta": {}, "tmdb_match": {}},
+                    [f"[torrent_manifest] 清单标记跳过: {filename}"],
+                )
+            manual_episode = file_entry.get("episode") if file_entry else None
+            if manual_episode is not None:
+                try:
+                    episode = int(manual_episode)
+                except (TypeError, ValueError):
+                    episode = manifest_facts.resolve_episode(filename, facts)
+            else:
+                episode = manifest_facts.resolve_episode(filename, facts)
             if episode is None:
                 return None
 

@@ -64,6 +64,10 @@ const manifests = reactive<Record<string, AniBtManifest>>({})
 const expandLoading = reactive<Record<string, boolean>>({})
 const expandErrors = reactive<Record<string, string>>({})
 const results = reactive<Record<string, AniBtDownloadResult>>({})
+// 每个种子按文件的手动集号/跳过：seedKey -> rel_path -> {episode, skip, manual}
+const fileOverrides = reactive<
+  Record<string, Record<string, { episode: number | null; skip: boolean; manual: boolean }>>
+>({})
 const submitting = ref(false)
 
 const clients = ref<any[]>([])
@@ -268,9 +272,49 @@ function goStep2() {
     settings.title =
       (first?.facts?.title as string) || (first?.facts?.bgm_title as string) || first?.title || ''
   }
-  // 进入第 2 步不预先下载任何种子：预览只展示已在第 1 步解析出的事实，
-  // 文件清单由用户在需要时点“加载文件清单”按需获取，避免浪费接口/流量。
   step.value = 2
+  // 只选 1 个种子时自动加载其文件清单（1 次请求）；多个种子仍按需手动加载，
+  // 避免像之前那样一进第 2 步就批量下载所有种子。
+  if (selectedSeeds.value.length === 1) {
+    void expandSeed(selectedSeeds.value[0])
+  }
+}
+
+function buildFileOverrides(seed: AniBtSeed) {
+  const key = seedKey(seed)
+  const map = fileOverrides[key] || {}
+  const manifest = manifests[key]
+  const offset = settings.episodeOffset || 0
+  const hasManual = Object.values(map).some((o) => o.manual || o.skip)
+  // 纯自动（没填偏移、没手动改、没勾跳过）→ 不写每文件集号，保持旧版行为：靠文件名解析
+  if (offset === 0 && !hasManual) return undefined
+
+  const result: { rel_path: string; episode: number | null; skip: boolean }[] = []
+  if (manifest?.files?.length) {
+    for (const file of manifest.files) {
+      if (file.kind !== 'video') continue
+      const override = map[file.rel_path]
+      if (override?.skip) {
+        result.push({ rel_path: file.rel_path, episode: override.manual ? override.episode : null, skip: true })
+        continue
+      }
+      if (override?.manual) {
+        result.push({ rel_path: file.rel_path, episode: override.episode, skip: false })
+        continue
+      }
+      // 只有填了集数偏移，才对该文件写入“猜测集号 + 偏移”；否则交给文件名解析（旧行为）
+      if (offset !== 0 && file.episode_guess !== null && file.episode_guess !== undefined) {
+        result.push({ rel_path: file.rel_path, episode: file.episode_guess + offset, skip: false })
+      }
+    }
+  } else {
+    for (const [rel_path, override] of Object.entries(map)) {
+      if (override.skip || override.episode !== null) {
+        result.push({ rel_path, episode: override.episode, skip: !!override.skip })
+      }
+    }
+  }
+  return result.length ? result : undefined
 }
 
 async function submit() {
@@ -301,6 +345,7 @@ async function submit() {
         guid: s.guid,
         title: s.title,
         facts: s.facts || {},
+        file_overrides: buildFileOverrides(s),
       })),
     })
     const list = res?.results || []
@@ -495,7 +540,9 @@ onMounted(() => {
               :error="expandErrors[seedKey(seed)]"
               :result="results[seedKey(seed)]"
               :offset="settings.episodeOffset"
+              :file-overrides="fileOverrides[seedKey(seed)] || {}"
               @retry="expandSeed(seed)"
+              @update-overrides="(v) => (fileOverrides[seedKey(seed)] = v)"
             />
           </div>
         </v-col>

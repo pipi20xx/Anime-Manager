@@ -108,6 +108,12 @@ async def download_seeds(bgm_id: int, req, task_id: Optional[str] = None) -> Lis
             "guid": item.guid,
             "fallback_link": item.fallback_link,
         }
+        file_overrides = []
+        for override in (item.file_overrides or []):
+            try:
+                file_overrides.append(override.model_dump())
+            except AttributeError:
+                file_overrides.append(dict(override))
         try:
             ok, info_hash, error_msg = await Matcher.download(
                 entry,
@@ -116,6 +122,7 @@ async def download_seeds(bgm_id: int, req, task_id: Optional[str] = None) -> Lis
                 feed_id=None,
                 facts=facts,
                 force_manifest=bool(req.manifest),
+                manifest_file_overrides=file_overrides or None,
             )
         except Exception as exc:  # noqa: BLE001
             ok, info_hash, error_msg = False, None, str(exc)

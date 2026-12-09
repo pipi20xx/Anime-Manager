@@ -6,6 +6,13 @@ import { formatBytes, formatDate } from '../format'
 
 defineOptions({ name: 'AniBtPreviewCard' })
 
+interface FileOverrideState {
+  episode: number | null
+  skip: boolean
+  /** 是否用户手动改过集号：true 时不再叠加集数偏移。 */
+  manual: boolean
+}
+
 const props = withDefaults(defineProps<{
   seed: AniBtSeed
   manifest?: AniBtManifest
@@ -13,13 +20,61 @@ const props = withDefaults(defineProps<{
   error?: string
   result?: AniBtDownloadResult
   offset?: number
+  fileOverrides?: Record<string, FileOverrideState>
 }>(), {
   loading: false,
   error: '',
   offset: 0,
 })
 
-defineEmits<{ (e: 'retry'): void }>()
+const emit = defineEmits<{
+  (e: 'retry'): void
+  (e: 'update-overrides', value: Record<string, FileOverrideState>): void
+}>()
+
+function kindLabel(kind: string): string {
+  if (kind === 'subtitle') return '字幕'
+  if (kind === 'font') return '字体'
+  if (kind === 'video') return '视频'
+  return '其他'
+}
+
+/** 文件最终集号：手改过则用绝对值；否则 = 文件名猜出的集号 + 集数偏移（实时）。 */
+function effectiveEpisode(file: { rel_path: string; episode_guess?: number | null }): number | null {
+  const override = props.fileOverrides?.[file.rel_path]
+  if (override?.manual) return override.episode
+  const guess = file.episode_guess
+  if (guess === null || guess === undefined) return null
+  return guess + (props.offset || 0)
+}
+
+function episodeOf(file: { rel_path: string; episode_guess?: number | null }): string {
+  const value = effectiveEpisode(file)
+  return value === null ? '' : String(value)
+}
+
+function isSkip(file: { rel_path: string }): boolean {
+  return !!props.fileOverrides?.[file.rel_path]?.skip
+}
+
+function setEpisode(file: { rel_path: string; episode_guess?: number | null }, value: string) {
+  const next = { ...(props.fileOverrides || {}) }
+  const current = next[file.rel_path] || { episode: null, skip: false, manual: false }
+  const num = value === '' ? null : Number(value)
+  next[file.rel_path] = {
+    ...current,
+    episode: num !== null && Number.isFinite(num) ? Math.trunc(num) : null,
+    manual: true,
+  }
+  emit('update-overrides', next)
+}
+
+function setSkip(file: { rel_path: string; episode_guess?: number | null }, value: boolean | null) {
+  const next = { ...(props.fileOverrides || {}) }
+  const current = next[file.rel_path] || { episode: null, skip: false, manual: false }
+  next[file.rel_path] = { ...current, skip: !!value }
+  emit('update-overrides', next)
+}
 
 /** 集数偏移后的实际集号（合集/无数字集号不计算）；offset 为 0 时不显示。 */
 const resultEpisode = computed<number | null>(() => {
@@ -73,6 +128,38 @@ const resultEpisode = computed<number | null>(() => {
             {{ manifest.root_name }} · {{ manifest.video_count }} 视频 / {{ manifest.subtitle_count }} 字幕 · {{ formatBytes(manifest.total_size) }}
           </div>
           <div class="text-caption" style="word-break: break-all">info_hash: {{ manifest.info_hash }}</div>
+
+          <!-- 文件清单：视频可按文件改集号/跳过，其余只读列出 -->
+          <div v-if="manifest.files.length" class="anibt-file-editor">
+            <div class="text-caption font-weight-medium mb-1">
+              文件清单（视频集号 = 文件名解析 + 集数偏移；手改后以手改为准，勾「跳过」整理时忽略）
+            </div>
+            <div v-for="file in manifest.files" :key="file.rel_path" class="anibt-file-row">
+              <span class="text-truncate" :title="file.rel_path">{{ file.rel_path }}</span>
+              <span class="anibt-file-size">{{ formatBytes(file.size) }}</span>
+              <template v-if="file.kind === 'video'">
+                <v-text-field
+                  :model-value="episodeOf(file)"
+                  type="number"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  placeholder="集"
+                  class="anibt-file-ep"
+                  @update:model-value="(v) => setEpisode(file, v)"
+                />
+                <v-checkbox
+                  :model-value="isSkip(file)"
+                  density="compact"
+                  hide-details
+                  label="跳过"
+                  class="anibt-file-skip"
+                  @update:model-value="(v) => setSkip(file, v)"
+                />
+              </template>
+              <v-chip v-else size="x-small" variant="tonal" class="anibt-file-kind">{{ kindLabel(file.kind) }}</v-chip>
+            </div>
+          </div>
         </template>
         <div v-else class="d-flex align-center ga-2">
           <span class="text-caption">未加载文件清单</span>
@@ -90,5 +177,37 @@ const resultEpisode = computed<number | null>(() => {
 .anibt-preview-card__files {
   border-top: 1px dashed rgba(var(--v-theme-on-surface), 0.12);
   padding-top: 8px;
+}
+.anibt-file-editor {
+  margin-top: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.anibt-file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+}
+.anibt-file-row > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+}
+.anibt-file-size {
+  flex: 0 0 auto;
+  font-size: 12px;
+  width: 72px;
+  text-align: right;
+}
+.anibt-file-ep {
+  flex: 0 0 84px;
+  max-width: 84px;
+}
+.anibt-file-skip {
+  flex: 0 0 auto;
+}
+.anibt-file-kind {
+  flex: 0 0 auto;
 }
 </style>

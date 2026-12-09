@@ -550,6 +550,9 @@ class FileProcessor:
                 )
                 if manifest_hit:
                     result_data, recog_logs = manifest_hit
+                    if result_data.get("_manifest_skip"):
+                        await FileProcessor._log_detail(task_id, f"⏭️ 种子清单标记跳过: {v_file}", "INFO")
+                        return [{"type": "skip", "skip_type": "manifest_marked", "source": v_path, "reason": "种子清单标记跳过"}]
                     used_manifest = True
                 else:
                     if task.get("use_recognized_manifest"):

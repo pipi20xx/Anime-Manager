@@ -7,6 +7,14 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
+class FileOverride(BaseModel):
+    """单个文件的手动集号/跳过（用于合集：人工指定每个视频文件属于第几集）。"""
+
+    rel_path: str
+    episode: Optional[int] = None
+    skip: bool = False
+
+
 class SeedItem(BaseModel):
     """一颗被选中的种子；facts 为站点结构化事实（site_facts），原样用于推送到种子清单。"""
 
@@ -15,6 +23,7 @@ class SeedItem(BaseModel):
     guid: Optional[str] = None
     title: str = ""
     facts: Optional[Dict[str, Any]] = None
+    file_overrides: Optional[List[FileOverride]] = None
 
 
 class ExpandRequest(BaseModel):

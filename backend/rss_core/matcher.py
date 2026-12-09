@@ -178,13 +178,15 @@ class Matcher:
     async def download(entry: Dict, rule: Rule, task_id: str = None,
                        feed_id: Optional[int] = None,
                        facts: Optional[Dict[str, Any]] = None,
-                       force_manifest: bool = False) -> Tuple[bool, Optional[str], Optional[str]]:
+                       force_manifest: bool = False,
+                       manifest_file_overrides: Optional[List[Dict[str, Any]]] = None) -> Tuple[bool, Optional[str], Optional[str]]:
         """
         将匹配的条目推送到下载客户端。
         返回: (是否成功, InfoHash, 失败原因)
         feed_id: 条目所属订阅源 ID，用于按订阅源开关 parse_torrent_manifest 决定是否写种子清单。
         facts: 冻结识别事实（可选）；直取补全这类没有 FeedItem 落库的场景传入，供种子清单复用。
         force_manifest: 无条件写种子清单（一次性下载无订阅源开关时使用）。
+        manifest_file_overrides: 单文件集号/跳过覆盖（合集手动指定用），透传给种子清单写入。
         """
         import requests
         import asyncio
@@ -312,6 +314,7 @@ class Matcher:
                     facts=facts,
                     task_id=task_id,
                     force=force_manifest,
+                    file_overrides=manifest_file_overrides,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f"种子清单写入异常（忽略，不影响下载结果）: {exc}")
