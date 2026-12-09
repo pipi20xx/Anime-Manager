@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** 第 2 步设置卡片：下载客户端、保存路径、分类/标签、集数偏移、种子清单模式。 */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { SectionHeader } from '@/components/common'
+import TmdbSearchDialog from './TmdbSearchDialog.vue'
 
 defineOptions({ name: 'AniBtSettingsPanel' })
 
@@ -42,6 +43,13 @@ function onSeasonInput(value: string) {
 
 function onMediaTypeChange(value: string) {
   mediaType.value = value
+}
+
+const showTmdbSearch = ref(false)
+
+function onTmdbSelect(payload: { tmdb_id: string; media_type: string; title: string }) {
+  tmdbId.value = payload.tmdb_id
+  if (payload.media_type === 'tv' || payload.media_type === 'movie') mediaType.value = payload.media_type
 }
 
 const clientItems = computed(() =>
@@ -132,6 +140,19 @@ function onOffsetInput(value: string) {
         variant="outlined"
         density="compact"
         hide-details
+      >
+        <template #append-inner>
+          <v-btn icon size="x-small" variant="text" title="搜索 TMDB" @click.stop="showTmdbSearch = true">
+            <v-icon>mdi-magnify</v-icon>
+          </v-btn>
+        </template>
+      </v-text-field>
+
+      <TmdbSearchDialog
+        v-model="showTmdbSearch"
+        :default-query="title"
+        :default-type="mediaType"
+        @select="onTmdbSelect"
       />
 
       <v-text-field
