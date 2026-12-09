@@ -1,12 +1,36 @@
 import re
+import time
+import asyncio
 import logging
 from typing import List, Dict, Any, Tuple, Optional
+from urllib.parse import urlparse
 from models import Rule
 from clients.manager import ClientManager
 from logger import log_audit
 from notification import notification_manager
 
 logger = logging.getLogger(__name__)
+
+# 同域名种子下载最小间隔（秒）：避免短时间内密集抓取 .torrent 被源站 reset/限流
+_TORRENT_DL_MIN_INTERVAL = 1.0
+_torrent_dl_lock = asyncio.Lock()
+_torrent_dl_last: Dict[str, float] = {}
+
+
+async def _throttle_torrent_download(url: str) -> None:
+    """按域名节流：同一 host 两次种子下载之间至少间隔 _TORRENT_DL_MIN_INTERVAL 秒。"""
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        host = ""
+    async with _torrent_dl_lock:
+        now = time.monotonic()
+        last = _torrent_dl_last.get(host, 0.0)
+        wait = _TORRENT_DL_MIN_INTERVAL - (now - last)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _torrent_dl_last[host] = time.monotonic()
+
 
 class Matcher:
     """
@@ -58,47 +82,64 @@ class Matcher:
     @staticmethod
     async def _download_torrent_file(download_link: str, title: str, guid: str = None) -> Tuple[bool, Optional[bytes], str]:
         """
-        下载种子文件内容。
+        下载种子文件内容（带瞬时错误重试）。
         返回: (是否成功, 种子内容, 错误信息)
         """
         import requests
         import asyncio
-        
-        try:
-            logger.info(f"  -> 正在下载种子文件: {download_link}")
-            resp = await asyncio.to_thread(requests.get, download_link, timeout=15)
-            resp.raise_for_status()
-            torrent_content = resp.content
-            
-            if not torrent_content or len(torrent_content) < 100:
-                error_msg = f"种子文件损坏或长度异常: {len(torrent_content) if torrent_content else 0} 字节"
-                logger.error(f"❌ {error_msg} (Title: {title})")
-                
-                try:
-                    from models import Blacklist
-                    from database import db
-                    async with db.session_scope():
-                        bl_item = Blacklist(
-                            guid=guid or download_link,
-                            title=title,
-                            reason=f"Invalid Torrent: {len(torrent_content) if torrent_content else 0}B"
-                        )
-                        await db.save(bl_item, audit=False)
-                    logger.info(f"🚫 已将无效资源加入黑名单: {title}")
-                except Exception as ble:
-                    logger.error(f"记录黑名单失败: {ble}")
-                
-                return False, None, error_msg
-            
-            return True, torrent_content, ""
-        except requests.exceptions.HTTPError as http_err:
-            error_msg = f"HTTP {http_err.response.status_code}"
-            logger.warning(f"种子下载失败: {error_msg} (Title: {title})")
-            return False, None, error_msg
-        except Exception as e:
-            error_msg = str(e)
-            logger.error(f"种子下载异常: {error_msg} (Title: {title})")
-            return False, None, error_msg
+
+        attempts = 3
+        last_err = ""
+        for attempt in range(1, attempts + 1):
+            try:
+                await _throttle_torrent_download(download_link)
+                suffix = f" (第{attempt}次)" if attempt > 1 else ""
+                logger.info(f"  -> 正在下载种子文件: {download_link}{suffix}")
+                resp = await asyncio.to_thread(requests.get, download_link, timeout=20)
+                resp.raise_for_status()
+                torrent_content = resp.content
+
+                if not torrent_content or len(torrent_content) < 100:
+                    error_msg = f"种子文件损坏或长度异常: {len(torrent_content) if torrent_content else 0} 字节"
+                    logger.error(f"❌ {error_msg} (Title: {title})")
+                    try:
+                        from models import Blacklist
+                        from database import db
+                        async with db.session_scope():
+                            bl_item = Blacklist(
+                                guid=guid or download_link,
+                                title=title,
+                                reason=f"Invalid Torrent: {len(torrent_content) if torrent_content else 0}B"
+                            )
+                            await db.save(bl_item, audit=False)
+                        logger.info(f"🚫 已将无效资源加入黑名单: {title}")
+                    except Exception as ble:
+                        logger.error(f"记录黑名单失败: {ble}")
+                    return False, None, error_msg
+
+                return True, torrent_content, ""
+
+            except requests.exceptions.HTTPError as http_err:
+                status = http_err.response.status_code if http_err.response is not None else 0
+                last_err = f"HTTP {status}"
+                # 429/5xx 可重试；其余 4xx 直接失败
+                if status in (429, 500, 502, 503, 504) and attempt < attempts:
+                    logger.warning(f"种子下载 HTTP {status}，第 {attempt} 次失败，将重试: {title}")
+                    await asyncio.sleep(1.5 * attempt)
+                    continue
+                logger.warning(f"种子下载失败: {last_err} (Title: {title})")
+                return False, None, last_err
+
+            except Exception as e:  # noqa: BLE001
+                last_err = str(e)
+                if attempt < attempts:
+                    logger.warning(f"种子下载异常（第 {attempt} 次失败，将重试）: {last_err} (Title: {title})")
+                    await asyncio.sleep(1.5 * attempt)
+                    continue
+                logger.error(f"种子下载异常: {last_err} (Title: {title})")
+                return False, None, last_err
+
+        return False, None, last_err or "种子下载失败"
 
     @staticmethod
     def _parse_magnet_infohash(link: str) -> Optional[str]:

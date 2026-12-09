@@ -19,6 +19,22 @@ import re
 logger = logging.getLogger("SubscriptionMatcher")
 
 class SubscriptionMatcher:
+    _TRANSIENT_ERROR_HINTS = (
+        "connection reset", "connection aborted", "connection reset by peer",
+        "sslerror", "ssl", "unexpected_eof", "eof occurred",
+        "max retries exceeded", "timed out", "timeout", "temporary failure",
+        "remotedisconnected", "connectionerror", "read timed out",
+        "bad gateway", "service unavailable", "too many requests",
+    )
+
+    @staticmethod
+    def _is_transient_network_error(error_msg: Optional[str]) -> bool:
+        """判断是否为可重试的瞬时网络错误（不累计失败/不拉黑）。"""
+        if not error_msg:
+            return False
+        low = str(error_msg).lower()
+        return any(h in low for h in SubscriptionMatcher._TRANSIENT_ERROR_HINTS)
+
     @staticmethod
     def _check_rule_match(item: Dict, rule: FilterRule) -> bool:
         """
@@ -976,38 +992,46 @@ class SubscriptionMatcher:
                         from datetime import datetime
                         config = ConfigManager.get_config()
                         max_fail_count = config.get("download_max_fail_count", 3)
-                        
-                        existing = await RssManager.get_fail_history(guid, None)
-                        if existing:
-                            existing.fail_count += 1
-                            existing.fail_reason = error_msg
-                            existing.updated_at = datetime.now()
-                            await db.save(existing)
-                            
-                            if existing.fail_count >= max_fail_count:
-                                from models import Blacklist
-                                bl_entry = Blacklist(
-                                    guid=guid,
-                                    title=title,
-                                    reason=f"download_failed_{existing.fail_count}_times: {error_msg}"
-                                )
-                                await db.save(bl_entry)
-                                logger.info(f"🚫 资源 {title} 失败 {existing.fail_count} 次，已加入黑名单")
-                                if task_id:
-                                    await log_task(task_id, f"    🚫 [{sub.title}] 失败 {existing.fail_count} 次，已拉黑: {title} - {error_msg}")
-                        else:
-                            fail_history = DownloadHistory(
-                                guid=guid,
-                                title=title,
-                                feed_id=db_item.feed_id if db_item else None,
-                                state="Failed",
-                                fail_count=1,
-                                fail_reason=error_msg
-                            )
-                            await RssManager.add_history(fail_history)
-                            logger.info(f"❌ 下载失败 (1/{max_fail_count}): {title} - {error_msg}")
+
+                        # 瞬时网络错误（连接重置/SSL/超时等）不累计失败次数、不拉黑，等下次刷新重试
+                        _transient = SubscriptionMatcher._is_transient_network_error(error_msg)
+                        if _transient:
+                            logger.info(f"🌐 瞬时报错，跳过失败累计: {title} - {error_msg}")
                             if task_id:
-                                await log_task(task_id, f"    ❌ [{sub.title}] 下载失败 (1/{max_fail_count}): {title} - {error_msg}")
+                                await log_task(task_id, f"    🌐 [{sub.title}] 瞬时报错，下次重试: {title}")
+                        else:
+                            async with db.session_scope():
+                                existing = await RssManager.get_fail_history(guid, None)
+                                if existing:
+                                    existing.fail_count += 1
+                                    existing.fail_reason = error_msg
+                                    existing.updated_at = datetime.now()
+                                    await db.save(existing)
+
+                                    if existing.fail_count >= max_fail_count:
+                                        from models import Blacklist
+                                        bl_entry = Blacklist(
+                                            guid=guid,
+                                            title=title,
+                                            reason=f"download_failed_{existing.fail_count}_times: {error_msg}"
+                                        )
+                                        await db.save(bl_entry)
+                                        logger.info(f"🚫 资源 {title} 失败 {existing.fail_count} 次，已加入黑名单")
+                                        if task_id:
+                                            await log_task(task_id, f"    🚫 [{sub.title}] 失败 {existing.fail_count} 次，已拉黑: {title} - {error_msg}")
+                                else:
+                                    fail_history = DownloadHistory(
+                                        guid=guid,
+                                        title=title,
+                                        feed_id=db_item.feed_id if db_item else None,
+                                        state="Failed",
+                                        fail_count=1,
+                                        fail_reason=error_msg
+                                    )
+                                    await RssManager.add_history(fail_history)
+                                    logger.info(f"❌ 下载失败 (1/{max_fail_count}): {title} - {error_msg}")
+                                    if task_id:
+                                        await log_task(task_id, f"    ❌ [{sub.title}] 下载失败 (1/{max_fail_count}): {title} - {error_msg}")
         
         if task_id and skipped_count > 0:
             await log_task(task_id, f"    ⏩ 跳过 {skipped_count} 个已下载/黑名单订阅资源")
