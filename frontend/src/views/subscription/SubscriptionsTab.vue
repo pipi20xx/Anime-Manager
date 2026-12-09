@@ -203,12 +203,20 @@ async function handleBatchSubscribe() {
   if (selectedQuickIds.value.length === 0) { warning('请选择要订阅的番剧'); return }
   quickSubSubmitting.value = true
   try {
-    await bangumiApi.batchSubscribe({
+    const res: any = await bangumiApi.batchSubscribe({
       subject_ids: selectedQuickIds.value,
       template_id: quickSubTemplate.value,
       mode: quickSubMode.value,
     })
-    success(`已订阅 ${selectedQuickIds.value.length} 个番剧`)
+    const ok = res?.success ?? 0
+    const skipped = res?.skipped ?? 0
+    const failed = res?.failed ?? 0
+    const parts = [`成功订阅 ${ok} 个`]
+    if (skipped > 0) parts.push(`跳过 ${skipped} 个已存在`)
+    if (failed > 0) parts.push(`失败 ${failed} 个`)
+    const msg = parts.join('，')
+    if (failed > 0) warning(msg)
+    else success(msg)
     showQuickSubModal.value = false
     fetchSubscriptions()
   } catch (e) { showError('批量订阅失败') }

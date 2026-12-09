@@ -208,6 +208,22 @@ async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None
     if mode not in ("auto", "tmdb", "bgm"):
         mode = "auto"
 
+    # 去重：同一 Bangumi 条目已存在订阅时直接跳过，避免「一键订阅 / 批量订阅」重复创建。
+    # 仅按 Bangumi ID 判重（其他入口的重复不受影响）。
+    async with db.session_scope():
+        _existing_bgm = await db.first(
+            Subscription, select(Subscription).where(Subscription.bangumi_id == str(subject_id))
+        )
+    if _existing_bgm:
+        logger.info(f"⏭️ 已存在订阅，跳过 Bangumi ID={subject_id}: 《{_existing_bgm.title}》")
+        return {
+            "success": True,
+            "skipped": True,
+            "already_exists": True,
+            "message": f"《{_existing_bgm.title}》已存在订阅，已跳过",
+            "subscription_id": _existing_bgm.id,
+        }
+
     if mode == "bgm":
         bgm_item = await BangumiProvider.get_subject_details(subject_id)
         if not bgm_item:
@@ -327,23 +343,30 @@ async def batch_subscribe(req: BatchSubRequest):
     import logging
     logger = logging.getLogger("BGM-Link")
     
-    results = {"success": 0, "failed": 0, "details": []}
+    results = {"success": 0, "skipped": 0, "failed": 0, "details": []}
     logger.info(f"📦 批量订阅开始，共 {len(req.subject_ids)} 个番剧 (模式={req.mode})" + (f" (模板ID: {req.template_id})" if req.template_id else " (默认模板)"))
     for sid in req.subject_ids:
         try:
             res = await one_click_subscribe(sid, template_id=req.template_id, mode=req.mode)
-            if res.get("success"):
+            if res.get("skipped"):
+                results["skipped"] += 1
+            elif res.get("success"):
                 results["success"] += 1
             else:
                 results["failed"] += 1
                 logger.warning(f"❌ 批量订阅单项失败 Bangumi ID={sid}: {res.get('message')}")
-            results["details"].append({"id": sid, "success": res.get("success"), "message": res.get("message")})
+            results["details"].append({
+                "id": sid,
+                "success": res.get("success"),
+                "skipped": bool(res.get("skipped")),
+                "message": res.get("message"),
+            })
         except Exception as e:
             results["failed"] += 1
             logger.error(f"❌ 批量订阅异常 Bangumi ID={sid}: {e}", exc_info=True)
-            results["details"].append({"id": sid, "success": False, "message": str(e)})
+            results["details"].append({"id": sid, "success": False, "skipped": False, "message": str(e)})
     
-    logger.info(f"📦 批量订阅完成: 成功 {results['success']} 个, 失败 {results['failed']} 个")
+    logger.info(f"📦 批量订阅完成: 成功 {results['success']} 个, 跳过 {results['skipped']} 个, 失败 {results['failed']} 个")
     return results
 
 @router.get("/mapping/stats", summary="获取 BangumiData 表统计")
