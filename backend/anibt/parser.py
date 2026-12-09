@@ -12,9 +12,21 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional
 
 from .constants import ANIBT_NS, TORRENT_NS, MAX_CUSTOM_TAGS, MAX_TAG_LEN
-from .fields import build_site_facts
+from .fields import build_site_facts, pick_episode_base
 
 logger = logging.getLogger(__name__)
+
+
+async def _lookup_episode_base(bgm_id: int) -> Optional[int]:
+    """按 bgmId 读 Bangumi 章节，算 sort−ep 基准（首集正片）；失败返回 None。"""
+    try:
+        from recognition.data_provider.bangumi.client import BangumiProvider
+
+        resp = await BangumiProvider.get_episodes(int(bgm_id), episode_type=0)
+        return pick_episode_base((resp or {}).get("data") or [])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[anibt] 计算 sort-ep 基准失败 bgmId={bgm_id}: {exc}")
+        return None
 
 # anibt 命名空间下的单值标签 → meta 内部键
 _ANIBT_SINGLE_FIELDS = (
@@ -107,6 +119,7 @@ async def parse_entries(content: bytes, catalog: Optional[Dict[int, Dict[str, An
     entries: List[Dict[str, Any]] = []
     resolved: Dict[int, Dict[str, Any]] = dict(catalog or {})
     missing_checked: set = set()
+    base_cache: Dict[int, Optional[int]] = {}
 
     for item in root.findall("channel/item"):
         try:
@@ -142,10 +155,17 @@ async def parse_entries(content: bytes, catalog: Optional[Dict[int, Dict[str, An
                     if season_info:
                         resolved[bgm_int] = season_info
 
+            episode_base = None
+            if bgm_int is not None:
+                if bgm_int not in base_cache:
+                    base_cache[bgm_int] = await _lookup_episode_base(bgm_int)
+                episode_base = base_cache[bgm_int]
+
             site_facts = build_site_facts(
                 meta,
                 season_episodes=season_info.get("episodes") if season_info else None,
                 season_year=season_info.get("year") if season_info else None,
+                episode_base=episode_base,
             )
 
             entries.append({

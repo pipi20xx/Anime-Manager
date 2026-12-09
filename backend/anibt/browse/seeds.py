@@ -27,6 +27,7 @@ def _seed_dto(entry: Dict[str, Any]) -> Dict[str, Any]:
         "group_slug": group_slug,
         "group_name": group_name,
         "episode": facts.get("episode"),
+        "episode_raw": facts.get("anibt_episode_raw"),
         "is_batch": bool(facts.get("is_batch")),
         "media_type": facts.get("media_type"),
         "resolution": facts.get("resolution"),

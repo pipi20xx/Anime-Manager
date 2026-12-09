@@ -306,16 +306,70 @@ def _apply_season_rollover(episode: Optional[str], season_episodes: Optional[int
     return episode
 
 
+def pick_episode_base(episodes_data: Any) -> Optional[int]:
+    """从 Bangumi 章节列表里算出「本季起点偏移」= 首个正集的 (sort - ep)。
+
+    - 取第一集真正的正片（跳过 type≠0、sort<=0、ep<=0 的第 0 话/非正片）；
+    - 第一季 sort=1/ep=1 → 0；续季如 sort=50/ep=1 → 49。
+    返回 None 表示没有可用锚点（调用方回退旧的取模回卷）。
+    """
+    for ep in episodes_data or []:
+        if not isinstance(ep, dict):
+            continue
+        if ep.get("type") not in (0, None):
+            continue
+        sort_val, ep_val = ep.get("sort"), ep.get("ep")
+        if not isinstance(sort_val, (int, float)) or not isinstance(ep_val, (int, float)):
+            continue
+        if sort_val <= 0 or ep_val <= 0:
+            continue
+        return int(sort_val) - int(ep_val)
+    return None
+
+
+def _apply_episode_base(episode: Optional[str], base: int) -> Optional[str]:
+    """按「本季起点」平移：把 AniBT 发布组的连续/跨季集号压回本季 1..N。
+
+    base = Bangumi 首集的 (sort - ep)，即该季在全系列里的绝对起点偏移：
+    - 第一季：sort=1, ep=1 → base=0（不平移）；
+    - 第三季 Part.2：sort=50, ep=1 → base=49（50 → 1、51 → 2）。
+
+    为避免把「本身就按 1..N 发布」的字幕组误伤成 0/负数，
+    一旦平移结果 <= 0，就按原集号返回（此时它原本就已从 1 开始）。
+    """
+    if not episode:
+        return episode
+    offset = int(base)
+    if offset == 0:
+        return episode
+    if "-" in episode:
+        try:
+            begin_s, end_s = episode.split("-", 1)
+            begin, end = int(begin_s), int(end_s)
+        except ValueError:
+            return episode
+        if begin - offset <= 0:
+            return episode
+        return f"{begin - offset}-{end - offset}"
+    num = _int_or_none(episode)
+    if num is None or num - offset <= 0:
+        return episode
+    return str(num - offset)
+
+
 def build_site_facts(
     meta: Dict[str, Any],
     season_episodes: Optional[int] = None,
     season_year: Optional[int] = None,
+    episode_base: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """把 AniBT 条目元数据构造成 final_result 形状的站点事实。
 
     身份不完整（缺 bgmId）时返回 None，由调用方回退常规识别。
     season_episodes 为 AniBT 季度目录缓存中的本季总集数，用于跨季组号的自动回卷；
-    season_year 为季度目录缓存中的年份，用于重命名模板 {year} 填充。
+    season_year 为季度缓存中的年份，用于重命名模板 {year} 填充；
+    episode_base = Bangumi 首集的 (sort - ep)：提供时优先据此把集号平移回本季
+    1..N（如第三季 Part.2 的第 50 话 → 第 1 集），否则回退到 season_episodes 取模回卷。
     """
     bgm_id = _int_or_none(meta.get("bgm_id"))
     if bgm_id is None:
@@ -329,6 +383,7 @@ def build_site_facts(
 
     title = meta.get("anime_title") or meta.get("anime_title_english") or meta.get("release_title")
     episode_key = str(meta.get("episode_key") or "").strip().upper()
+    raw_episode: Optional[str] = None
 
     if episode_key == "MOVIE":
         # 站点明确标注电影：媒体类型为 movie，电影没有集号/季概念
@@ -338,14 +393,17 @@ def build_site_facts(
         media_type, category, season = "tv", "剧集", 0
         sp_ep = _int_or_none(meta.get("episode"))
         episode = str(sp_ep) if sp_ep is not None else None
+        raw_episode = episode
         is_batch = False
     else:
         # 其余（纯数字 / N-M 区间 / ONA / OVA …）保持原逻辑：一律按剧集处理
         media_type, category, season = "tv", "剧集", 1
-        episode = _apply_season_rollover(
-            _episode_from_key(meta.get("episode_key"), meta.get("episode")),
-            season_episodes,
-        )
+        raw_episode = _episode_from_key(meta.get("episode_key"), meta.get("episode"))
+        if episode_base is not None:
+            # 按「本季起点」平移（sort首集 - ep首集）
+            episode = _apply_episode_base(raw_episode, episode_base)
+        else:
+            episode = _apply_season_rollover(raw_episode, season_episodes)
         # 区间/合集由 normalize_facts 拆分（"13-24" -> episode=13/end_episode=24/is_batch）
         is_batch = bool(episode and "-" in episode)
 
@@ -376,5 +434,8 @@ def build_site_facts(
         "anibt_language_raw": meta.get("language"),
         "anibt_infohash": meta.get("infohash"),
         "anibt_tags": unknown_tags,
+        # 归一相关：原始站点集号 + 本季起点偏移（供前端显示「原号 / 排序」小字、排查）
+        "anibt_episode_raw": raw_episode,
+        "anibt_episode_base": episode_base,
     }
     return facts

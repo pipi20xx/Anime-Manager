@@ -164,6 +164,9 @@ function onOffsetInput(value: string) {
         hide-details
         @update:model-value="onOffsetInput"
       />
+      <div class="text-caption text-medium-emphasis">
+        集号会按本季起点自动归一（Bangumi sort − ep）；此处仅作额外微调，一般留 0。
+      </div>
 
       <v-switch v-model="manifest" color="primary" density="compact" hide-details>
         <template #label>

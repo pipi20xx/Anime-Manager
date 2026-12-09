@@ -13,6 +13,8 @@ export interface AniBtSeed {
   group_slug?: string | null
   group_name?: string
   episode?: string | null
+  /** 站点原始集号（未做本季归一前），用于界面小字显示「原号 / 排序」。 */
+  episode_raw?: string | null
   is_batch?: boolean
   media_type?: string | null
   resolution?: string | null

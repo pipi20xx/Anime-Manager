@@ -52,6 +52,11 @@ function noop() {
           <div class="anibt-seed-badges">
             <v-chip size="x-small" color="primary" variant="tonal">
               {{ seed.is_batch ? `合集 ${seed.episode || ''}` : `E${seed.episode ?? '?'}` }}
+              <span
+                v-if="seed.episode_raw && String(seed.episode_raw) !== String(seed.episode)"
+                class="anibt-ep-raw"
+                :title="`站点原始集号 ${seed.episode_raw}（已按本季从 1 自动归一）`"
+              >原号 {{ seed.episode_raw }}</span>
             </v-chip>
             <v-chip v-if="seed.resolution" size="x-small" variant="tonal" color="info">{{ seed.resolution }}</v-chip>
             <v-chip v-if="seed.subtitle" size="x-small" variant="tonal">{{ seed.subtitle }}</v-chip>
@@ -148,6 +153,11 @@ function noop() {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+.anibt-ep-raw {
+  margin-left: 6px;
+  font-size: 10px;
+  opacity: 0.72;
 }
 .anibt-seed-side {
   flex: 0 0 auto;

@@ -22,7 +22,10 @@ _MAX_BYTES = 10 * 1024 * 1024
 
 
 async def _load_catalog(bgm_id: int) -> Dict[int, Dict[str, Any]]:
-    """取该番的季度目录信息（episodes/year），用于集号回卷与 year 填充。"""
+    """取该番的季度目录信息（episodes/year），用于集号回卷与 year 填充。
+
+    sort−ep 归一已统一放到共享的 parse_entries（按 bgmId 读 BGM 章节），这里只提供目录。
+    """
     try:
         info = await lookup_by_bgm(bgm_id)
         if info:
