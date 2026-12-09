@@ -16,7 +16,7 @@ import AniBtGroupCard from './components/AniBtGroupCard.vue'
 import AniBtSeedCard from './components/AniBtSeedCard.vue'
 import AniBtPreviewCard from './components/AniBtPreviewCard.vue'
 import AniBtSettingsPanel from './components/AniBtSettingsPanel.vue'
-import { seedKey } from './format'
+import { computeAlignOffset, seedKey } from './format'
 
 defineOptions({ name: 'AniBtBrowseView' })
 
@@ -286,8 +286,9 @@ function buildFileOverrides(seed: AniBtSeed) {
   const manifest = manifests[key]
   const offset = settings.episodeOffset || 0
   const hasManual = Object.values(map).some((o) => o.manual || o.skip)
-  // 纯自动（没填偏移、没手动改、没勾跳过）→ 不写每文件集号，保持旧版行为：靠文件名解析
+  // 纯自动（没填偏移、没手动改、没勾跳过）→ 不写每文件集号；后端写清单时会自动顺序对齐
   if (offset === 0 && !hasManual) return undefined
+  const align = computeAlignOffset(seed, manifest?.files, hasManual)
 
   const result: { rel_path: string; episode: number | null; skip: boolean }[] = []
   if (manifest?.files?.length) {
@@ -302,9 +303,9 @@ function buildFileOverrides(seed: AniBtSeed) {
         result.push({ rel_path: file.rel_path, episode: override.episode, skip: false })
         continue
       }
-      // 只有填了集数偏移，才对该文件写入“猜测集号 + 偏移”；否则交给文件名解析（旧行为）
+      // 填了集数偏移时，写入“猜测集号 + 自动对齐 + 偏移”（与界面显示一致）
       if (offset !== 0 && file.episode_guess !== null && file.episode_guess !== undefined) {
-        result.push({ rel_path: file.rel_path, episode: file.episode_guess + offset, skip: false })
+        result.push({ rel_path: file.rel_path, episode: file.episode_guess + align + offset, skip: false })
       }
     }
   } else {

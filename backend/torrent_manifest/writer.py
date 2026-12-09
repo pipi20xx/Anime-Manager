@@ -35,19 +35,46 @@ def _auto_fill_file_episodes(files: List[Dict[str, Any]], facts: Optional[Dict[s
             videos[0]["episode"] = int(begin)
         return
 
-    for file_entry in videos:
-        if file_entry.get("episode") is not None or file_entry.get("skip"):
-            continue
+    def _parse(file_entry: Dict[str, Any]) -> Optional[int]:
         try:
             name = os.path.basename(str(file_entry.get("rel_path") or ""))
             guess = TagExtractor._extract_tail_episode(name)
+            return int(guess) if guess is not None else None
         except Exception:  # noqa: BLE001
-            guess = None
+            return None
+
+    # 优先「自动顺序对齐」：所有视频都能解析、且是连续序列时，把序列整体映射到合集区间。
+    # 例：标题区间 17-35，文件名解析为 1..19（连续、数量 19）→ 整体 +16 → 17..35。
+    if begin is not None and end is not None and videos:
+        auto_ok = True
+        guesses: List[int] = []
+        for file_entry in videos:
+            if file_entry.get("episode") is not None or file_entry.get("skip"):
+                auto_ok = False
+                break
+            guess = _parse(file_entry)
+            if guess is None:
+                auto_ok = False
+                break
+            guesses.append(guess)
+        if auto_ok and guesses:
+            lo, hi = min(guesses), max(guesses)
+            if hi - lo + 1 == len(guesses):
+                shift = begin - lo
+                for file_entry, guess in zip(videos, guesses):
+                    file_entry["episode"] = guess + shift
+                return
+
+    # 退而求其次：逐个文件按文件名解析，只填落在区间内的
+    for file_entry in videos:
+        if file_entry.get("episode") is not None or file_entry.get("skip"):
+            continue
+        guess = _parse(file_entry)
         if guess is None:
             continue
-        if begin is not None and end is not None and not (begin <= int(guess) <= end):
+        if begin is not None and end is not None and not (begin <= guess <= end):
             continue  # 与合集区间不符，留空（整理侧会回退，或由用户偏移/手改指定）
-        file_entry["episode"] = int(guess)
+        file_entry["episode"] = guess
 
 
 def _apply_file_overrides(files: List[Dict[str, Any]], overrides: Optional[List[Dict[str, Any]]]) -> None:

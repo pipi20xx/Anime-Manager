@@ -2,7 +2,7 @@
 /** 第 2 步预览卡片：展示识别事实；文件清单按需加载（不自动下载种子）。 */
 import { computed } from 'vue'
 import type { AniBtDownloadResult, AniBtManifest, AniBtSeed } from '@/api/anibt'
-import { formatBytes, formatDate } from '../format'
+import { computeAlignOffset, formatBytes, formatDate } from '../format'
 
 defineOptions({ name: 'AniBtPreviewCard' })
 
@@ -39,13 +39,18 @@ function kindLabel(kind: string): string {
   return '其他'
 }
 
-/** 文件最终集号：手改过则用绝对值；否则 = 文件名猜出的集号 + 集数偏移（实时）。 */
+const hasManualOverride = computed(() =>
+  Object.values(props.fileOverrides || {}).some((o) => o.manual || o.skip),
+)
+const alignOffset = computed(() => computeAlignOffset(props.seed, props.manifest?.files, hasManualOverride.value))
+
+/** 文件最终集号：手改过则用绝对值；否则 = 文件名猜出的集号 + 自动顺序对齐 + 集数偏移（实时）。 */
 function effectiveEpisode(file: { rel_path: string; episode_guess?: number | null }): number | null {
   const override = props.fileOverrides?.[file.rel_path]
   if (override?.manual) return override.episode
   const guess = file.episode_guess
   if (guess === null || guess === undefined) return null
-  return guess + (props.offset || 0)
+  return guess + alignOffset.value + (props.offset || 0)
 }
 
 function episodeOf(file: { rel_path: string; episode_guess?: number | null }): string {
@@ -132,7 +137,7 @@ const resultEpisode = computed<number | null>(() => {
           <!-- 文件清单：视频可按文件改集号/跳过，其余只读列出 -->
           <div v-if="manifest.files.length" class="anibt-file-editor">
             <div class="text-caption font-weight-medium mb-1">
-              文件清单（视频集号 = 文件名解析 + 集数偏移；手改后以手改为准，勾「跳过」整理时忽略）
+              文件清单（视频集号 = 文件名解析自动对齐到合集区间 + 集数偏移；手改后以手改为准，勾「跳过」整理时忽略）
             </div>
             <div v-for="file in manifest.files" :key="file.rel_path" class="anibt-file-row">
               <span class="text-truncate" :title="file.rel_path">{{ file.rel_path }}</span>
