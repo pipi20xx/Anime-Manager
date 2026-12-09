@@ -271,7 +271,7 @@ watch(() => props.show, (val) => {
                   {{ sub?.enabled ? '监控中' : '已暂停' }}
                 </v-chip>
               </div>
-              <div class="d-flex align-center ga-4 text-body-2 text-medium-emphasis mb-3">
+              <div class="d-flex align-center ga-4 text-body-2 dm-meta mb-3">
                 <span class="d-flex align-center ga-1">
                   <v-icon size="16">{{ isMovie ? 'mdi-filmstrip' : 'mdi-television-classic' }}</v-icon>
                   {{ isMovie ? '电影' : '剧集' }}
@@ -285,15 +285,15 @@ watch(() => props.show, (val) => {
 
               <div class="d-flex ga-3 mb-3">
                 <v-card class="glass-card pa-3 text-center flex-1" variant="flat">
-                  <div class="text-caption text-medium-emphasis">已推送</div>
-                  <div class="text-h6 font-weight-bold text-primary">{{ pushedCount }}/{{ totalEpisodes }}</div>
+                  <div class="text-caption dm-muted">已推送</div>
+                  <div class="text-h6 font-weight-bold text-success">{{ pushedCount }}/{{ totalEpisodes }}</div>
                 </v-card>
                 <v-card class="glass-card pa-3 text-center flex-1" variant="flat">
-                  <div class="text-caption text-medium-emphasis">总集数</div>
-                  <div class="text-h6 font-weight-bold text-primary font-mono" style="font-size: 18px;">{{ episodeRangeLabel }}</div>
+                  <div class="text-caption dm-muted">总集数</div>
+                  <div class="text-h6 font-weight-bold text-info font-mono" style="font-size: 18px;">{{ episodeRangeLabel }}</div>
                 </v-card>
                 <v-card class="glass-card pa-3 text-center flex-1" variant="flat">
-                  <div class="text-caption text-medium-emphasis">完成度</div>
+                  <div class="text-caption dm-muted">完成度</div>
                   <div class="text-h6 font-weight-bold text-primary">{{ progressPercent }}%</div>
                 </v-card>
               </div>
@@ -316,7 +316,7 @@ watch(() => props.show, (val) => {
                 <v-icon size="16">mdi-television-classic</v-icon>
                 集数 {{ episodeRangeLabel }}
               </div>
-              <div class="text-caption text-medium-emphasis">
+              <div class="text-caption dm-muted">
                 共 {{ totalEpisodes }} 集 · 已推送 {{ pushedCount }} 集
                 <span class="ml-2 pl-2" style="border-left: 1px solid rgba(var(--v-theme-on-surface),0.12);">可横向滑动</span>
               </div>
@@ -355,11 +355,11 @@ watch(() => props.show, (val) => {
               <div class="text-subtitle-2 font-weight-medium d-flex align-center ga-2">
                 <v-icon size="16">mdi-history</v-icon>
                 推送记录
-                <span v-if="selectedEpisode" class="text-caption text-medium-emphasis font-weight-normal">
+                <span v-if="selectedEpisode" class="text-caption dm-muted font-weight-normal">
                   · {{ formatEpisode(selectedEpisode) }}
                 </span>
               </div>
-              <div class="text-caption text-medium-emphasis">
+              <div class="text-caption dm-muted">
                 共 {{ selectedEpisode ? selectedRecords.length : episodes.length }} 条
               </div>
             </div>
@@ -367,34 +367,34 @@ watch(() => props.show, (val) => {
             <div class="detail-records-list">
               <template v-if="selectedEpisode">
                 <div v-if="selectedRecords.length > 0">
-                  <v-card v-for="item in selectedRecords" :key="item.id || item.download_at" class="glass-card hover-lift pa-3 mb-2 d-flex align-start ga-3" variant="flat">
+                  <v-card v-for="item in selectedRecords" :key="item.id || item.download_at" class="glass-card dm-record hover-lift pa-3 mb-2 d-flex align-start ga-3" variant="flat">
                     <div class="flex-1 min-width-0">
-                      <div class="text-body-2 font-weight-medium">{{ item.title || '（未命名资源）' }}</div>
-                      <div class="text-caption text-medium-emphasis font-mono">{{ formatDateTime(item.download_at) }}</div>
+                      <div class="text-body-2 font-weight-medium dm-strong">{{ item.title || '（未命名资源）' }}</div>
+                      <div class="text-caption dm-muted font-mono">{{ formatDateTime(item.download_at) }}</div>
                     </div>
                     <v-chip v-if="item.quality_score && item.quality_score > 0" size="x-small" variant="tonal" color="brown">
                       分数 {{ item.quality_score }}
                     </v-chip>
                   </v-card>
                 </div>
-                <div v-else class="text-center pa-6 text-medium-emphasis text-body-2">该集暂无推送记录</div>
+                <div v-else class="text-center pa-6 dm-muted text-body-2">该集暂无推送记录</div>
               </template>
               <template v-else>
                 <div v-if="sortedEpisodes.length > 0">
-                  <v-card v-for="item in sortedEpisodes" :key="`${item.season}-${item.episode}-${item.id || item.download_at}`" class="glass-card hover-lift pa-3 mb-2 d-flex align-start ga-3" variant="flat">
+                  <v-card v-for="item in sortedEpisodes" :key="`${item.season}-${item.episode}-${item.id || item.download_at}`" class="glass-card dm-record hover-lift pa-3 mb-2 d-flex align-start ga-3" variant="flat">
                     <v-chip size="x-small" variant="flat" color="primary" class="flex-shrink-0 font-mono">
                       {{ formatEpisode(item) }}
                     </v-chip>
                     <div class="flex-1 min-width-0">
-                      <div class="text-body-2 font-weight-medium">{{ item.title || '（未命名资源）' }}</div>
-                      <div class="text-caption text-medium-emphasis font-mono">{{ formatDateTime(item.download_at) }}</div>
+                      <div class="text-body-2 font-weight-medium dm-strong">{{ item.title || '（未命名资源）' }}</div>
+                      <div class="text-caption dm-muted font-mono">{{ formatDateTime(item.download_at) }}</div>
                     </div>
                     <v-chip v-if="item.quality_score && item.quality_score > 0" size="x-small" variant="tonal" color="brown">
                       分数 {{ item.quality_score }}
                     </v-chip>
                   </v-card>
                 </div>
-                <div v-else class="text-center pa-6 text-medium-emphasis text-body-2">暂无推送记录</div>
+                <div v-else class="text-center pa-6 dm-muted text-body-2">暂无推送记录</div>
               </template>
             </div>
           </v-card>
@@ -515,5 +515,21 @@ watch(() => props.show, (val) => {
 .detail-records-list {
   max-height: 400px;
   overflow-y: auto;
+}
+
+/* 文字统一使用正常文字色（项目规范：不设置文字亮度/透明度） */
+.dm-strong { color: rgb(var(--v-theme-on-surface)); font-weight: 600; }
+.dm-meta { color: rgb(var(--v-theme-on-surface)); }
+.dm-meta .v-icon { color: rgb(var(--v-theme-primary)); }
+.dm-muted { color: rgb(var(--v-theme-on-surface)); }
+
+/* 推送记录卡片：轻微描边与悬停强调，层级更清晰 */
+.dm-record {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.05);
+  background: rgba(var(--v-theme-on-surface), 0.025);
+}
+.dm-record:hover {
+  border-color: rgba(var(--v-theme-primary), 0.35);
+  background: rgba(var(--v-theme-primary), 0.05);
 }
 </style>

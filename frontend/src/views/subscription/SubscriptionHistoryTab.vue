@@ -278,14 +278,14 @@ defineExpose({ fetchHistory, fetchStats })
               </div>
               <div
                 v-if="row.release_title && row.release_title !== row.anime_title"
-                class="text-caption text-medium-emphasis text-truncate mt-1"
+                class="text-caption text-truncate mt-1"
                 :title="row.release_title"
               >{{ row.release_title }}</div>
             </div>
           </div>
           <div class="d-flex align-center ga-2 flex-shrink-0">
             <v-chip size="small" variant="tonal" label>{{ seasonEpisode(row) }}</v-chip>
-            <span class="text-caption text-medium-emphasis">{{ fmtTime(row.event_at) }}</span>
+            <span class="text-caption">{{ fmtTime(row.event_at) }}</span>
           </div>
         </div>
 
@@ -310,7 +310,7 @@ defineExpose({ fetchHistory, fetchStats })
         </div>
       </v-card>
     </div>
-    <div v-else class="text-center pa-8 text-medium-emphasis">
+    <div v-else class="text-center pa-8">
       <v-icon size="40" class="mb-2">mdi-history</v-icon>
       <div>暂无订阅历史</div>
     </div>
@@ -330,19 +330,19 @@ defineExpose({ fetchHistory, fetchStats })
         <v-divider />
         <v-card-text>
           <v-row density="compact">
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">时间</div><div>{{ fmtTime(detail.event_at) }}</div></v-col>
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">季集</div><div>{{ seasonEpisode(detail) }}</div></v-col>
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">原始标题</div><div class="text-caption">{{ detail.release_title || '-' }}</div></v-col>
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">订阅</div><div>{{ detail.subscription_title || '-' }}</div></v-col>
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">规格</div><div>{{ [detail.resolution, detail.team, detail.source, detail.video_encode, detail.audio_encode, detail.subtitle].filter(Boolean).join(' · ') || '-' }}</div></v-col>
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">质量分</div><div>{{ detail.quality_score ?? 0 }}</div></v-col>
-            <v-col cols="12"><div class="text-caption text-medium-emphasis">种子</div><div class="text-caption">{{ detail.info_hash || '无' }} <span v-if="detail.torrent_size">· {{ fmtSize(detail.torrent_size) }}</span> <span v-if="detail.torrent_filename">· {{ detail.torrent_filename }}</span></div></v-col>
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">保存路径</div><div class="text-caption">{{ detail.save_path || '-' }}</div></v-col>
-            <v-col cols="6"><div class="text-caption text-medium-emphasis">来源</div><div class="text-caption">{{ TRIGGER_LABEL[detail.trigger || ''] || detail.trigger || '-' }}<span v-if="detail.feed_id"> · 源#{{ detail.feed_id }}</span></div></v-col>
+            <v-col cols="6"><div class="text-caption">时间</div><div>{{ fmtTime(detail.event_at) }}</div></v-col>
+            <v-col cols="6"><div class="text-caption">季集</div><div>{{ seasonEpisode(detail) }}</div></v-col>
+            <v-col cols="6"><div class="text-caption">原始标题</div><div class="text-caption">{{ detail.release_title || '-' }}</div></v-col>
+            <v-col cols="6"><div class="text-caption">订阅</div><div>{{ detail.subscription_title || '-' }}</div></v-col>
+            <v-col cols="6"><div class="text-caption">规格</div><div>{{ [detail.resolution, detail.team, detail.source, detail.video_encode, detail.audio_encode, detail.subtitle].filter(Boolean).join(' · ') || '-' }}</div></v-col>
+            <v-col cols="6"><div class="text-caption">质量分</div><div>{{ detail.quality_score ?? 0 }}</div></v-col>
+            <v-col cols="12"><div class="text-caption">种子</div><div class="text-caption">{{ detail.info_hash || '无' }} <span v-if="detail.torrent_size">· {{ fmtSize(detail.torrent_size) }}</span> <span v-if="detail.torrent_filename">· {{ detail.torrent_filename }}</span></div></v-col>
+            <v-col cols="6"><div class="text-caption">保存路径</div><div class="text-caption">{{ detail.save_path || '-' }}</div></v-col>
+            <v-col cols="6"><div class="text-caption">来源</div><div class="text-caption">{{ TRIGGER_LABEL[detail.trigger || ''] || detail.trigger || '-' }}<span v-if="detail.feed_id"> · 源#{{ detail.feed_id }}</span></div></v-col>
             <v-col v-if="detail.error_message" cols="12"><div class="text-caption text-error">错误：{{ detail.error_message }}</div></v-col>
             <v-col v-if="detail.settings_snapshot" cols="12">
               <v-divider class="my-2" />
-              <div class="text-caption text-medium-emphasis mb-1">订阅设置快照</div>
+              <div class="text-caption mb-1">订阅设置快照</div>
               <pre class="text-caption history-snapshot">{{ JSON.stringify(detail.settings_snapshot, null, 2) }}</pre>
             </v-col>
           </v-row>
@@ -375,14 +375,14 @@ defineExpose({ fetchHistory, fetchStats })
                   {{ eventMeta(ev.event_type).label }}
                 </v-chip>
                 <span class="text-caption">{{ fmtTime(ev.event_at) }}</span>
-                <span class="text-caption text-medium-emphasis">{{ seasonEpisode(ev) }}</span>
+                <span class="text-caption">{{ seasonEpisode(ev) }}</span>
                 <v-chip v-if="ev.quality_score" size="x-small" variant="tonal" color="brown" label>分 {{ ev.quality_score }}</v-chip>
               </div>
               <div class="text-caption">{{ [ev.resolution, ev.team, ev.subtitle].filter(Boolean).join(' · ') || '-' }}</div>
-              <div class="text-caption text-medium-emphasis text-truncate" style="max-width: 620px" :title="ev.release_title || ''">{{ ev.release_title }}</div>
+              <div class="text-caption text-truncate" style="max-width: 620px" :title="ev.release_title || ''">{{ ev.release_title }}</div>
             </v-timeline-item>
             <v-timeline-item v-if="!timelineRows.length" dot-color="grey" size="small">
-              <div class="text-caption text-medium-emphasis">暂无该番历史</div>
+              <div class="text-caption">暂无该番历史</div>
             </v-timeline-item>
           </v-timeline>
         </v-card-text>
