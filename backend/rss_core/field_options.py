@@ -7,7 +7,7 @@
 仅字幕语言额外附加通用目标「中文」「简体」「繁体」(SUBTITLE_WILDCARD_OPTIONS),
 以及 field_match.TOKEN_ALIASES (匹配端的宽容别名层) 需要人工维护。
 
-team 为开放字段, 由 routers/priority 从已识别的 feed_items 按频次聚合。
+team 为开放字段, 由 routers/priority 汇总三部分: AniBT 字幕组目录(仅配置了 AniBT 站点源时按需拉取, 排在前面并标注 (anibt)) + 内置制作组字典 + 已识别 feed_items 按频次聚合。
 """
 from itertools import combinations
 
