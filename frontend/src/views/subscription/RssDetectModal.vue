@@ -282,14 +282,37 @@ async function testRss() {
 
 const subscribingId = ref<string | null>(null)
 
+/** 识别番剧/条目的身份键：优先 TMDB，其次 AniBT 直填的 BGM ID。 */
+function showIdentity(show: any): string {
+  return show?.tmdb_id ? `tmdb:${show.tmdb_id}` : (show?.bgm_id ? `bgm:${show.bgm_id}` : '')
+}
+function entryIdentity(e: any): string {
+  return e?.tmdb_id ? `tmdb:${e.tmdb_id}` : (e?.bgm_id ? `bgm:${e.bgm_id}` : '')
+}
+
+/** 是否 AniBT 站点源地址（镜像/自定义域名由后端按内容命名空间判定，这里只做界面提示）。 */
+function isAnibtUrl(url: string): boolean {
+  try {
+    const u = new URL(url)
+    const host = u.hostname.toLowerCase()
+    const path = u.pathname.toLowerCase()
+    return host === 'anibt.net' || host.endsWith('.anibt.net')
+      || host === 'anibt.moe' || host.endsWith('.anibt.moe')
+      || path.endsWith('/rss/anime.xml') || path.endsWith('/rss/magnets.xml')
+  } catch { return false }
+}
+const rssIsAnibt = computed(() => isAnibtUrl(form.rss_url || ''))
+
 /**
  * 从该番剧的预览条目明细中提取出现最多的规格，作为订阅的下载匹配条件。
  * 只提取非空且多数条目一致的值，避免混合规格把下载卡死。
+ * 按 TMDB / BGM 身份精确匹配条目（纯 BGMID 直通条目没有 TMDB ID，不能按 null 归组）。
  */
-function deriveSpecs(showTmdbId: string): Record<string, string> {
+function deriveSpecs(show: any): Record<string, string> {
   const fields = ['resolution', 'team', 'source', 'video_encode', 'audio_encode', 'subtitle', 'video_effect', 'platform']
+  const target = showIdentity(show)
   const entries = (testResult.value?.entries || []).filter(
-    (e: any) => e.recognized && String(e.tmdb_id) === String(showTmdbId)
+    (e: any) => e.recognized && entryIdentity(e) === target
   )
   const out: Record<string, string> = {}
   if (!entries.length) return out
@@ -308,13 +331,15 @@ function deriveSpecs(showTmdbId: string): Record<string, string> {
 
 async function subscribeShow(show: any) {
   if (show.is_subscribed) return
-  subscribingId.value = show.tmdb_id
+  subscribingId.value = showIdentity(show)
   try {
-    const specs = deriveSpecs(show.tmdb_id)
+    const specs = deriveSpecs(show)
     // 规格优先取预览条目里实测出现最多的值，缺项回退到表单里当前可见的匹配条件
     const pick = (specKey: string, formKey: string) => specs[specKey] || (form as any)[formKey] || null
     await subscriptionApi.subscribeDetectShow({
-      tmdb_id: show.tmdb_id,
+      tmdb_id: show.tmdb_id || '',
+      bgm_id: show.bgm_id || null,
+      bgm_title: show.bgm_id ? (show.bgm_title || show.title || null) : null,
       title: show.title,
       media_type: show.media_type || 'tv',
       season: show.season || 1,
@@ -337,7 +362,7 @@ async function subscribeShow(show: any) {
       quality_profile_id: form.quality_profile_id,
     })
     show.is_subscribed = true
-    success(`已订阅《${show.title}》`)
+    success(show.tmdb_id ? `已订阅《${show.title}》` : `已按 BGM 身份订阅《${show.title}》`)
     emit('finish')
   } catch (e: any) {
     showError('订阅失败: ' + (e.message || '未知错误'))
@@ -399,6 +424,9 @@ function formatDateTime(dateStr: string | null): string {
                       <span class="manage-card__info-value" :title="task.rss_url">{{ task.rss_url }}</span>
                     </div>
                     <div class="manage-card__tags">
+                      <v-chip v-if="isAnibtUrl(task.rss_url)" size="x-small" variant="tonal" color="info" label>
+                        <v-icon start size="12">mdi-transit-connection-variant</v-icon>AniBT 源
+                      </v-chip>
                       <v-chip size="x-small" variant="tonal" color="primary" label>
                         <v-icon start size="12">mdi-timer-outline</v-icon>{{ task.interval_minutes }}分钟
                       </v-chip>
@@ -437,6 +465,10 @@ function formatDateTime(dateStr: string | null): string {
                   <v-btn color="primary" :loading="testing" size="small" variant="tonal" prepend-icon="mdi-connection" @click="testRss" class="mr-n2">测试</v-btn>
                 </template>
               </v-text-field>
+              <div v-if="rssIsAnibt" class="text-caption text-info mt-1">
+                <v-icon size="14" class="mr-1">mdi-transit-connection-variant</v-icon>
+                已识别为 AniBT 站点源：将使用站点结构化标签直填（分辨率/字幕/语言等），并按 BGM ID 直通建订阅（无需 TMDB 识别；追更/补全依赖「监控订阅源」中的 AniBT 源）。
+              </div>
             </v-col>
             <v-col cols="12" sm="6"><v-text-field v-model="form.name" label="任务名称" variant="outlined" density="compact" placeholder="留空自动生成" /></v-col>
             <v-col cols="12" sm="6"><v-text-field v-model="form.interval_minutes" label="执行间隔（分钟）" type="number" variant="outlined" density="compact" placeholder="例如 360" /></v-col>
@@ -571,16 +603,22 @@ function formatDateTime(dateStr: string | null): string {
                 <thead>
                   <tr>
                     <th>番剧名称</th>
-                    <th>TMDB ID</th>
+                    <th>身份 (TMDB/BGM)</th>
                     <th>季度/集数</th>
                     <th title="通过匹配条件的条目 / 识别到的条目">命中/条目</th>
                     <th class="text-right">操作</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="show in testResult.detected_shows" :key="show.tmdb_id">
-                    <td>{{ show.title }}</td>
-                    <td>{{ show.tmdb_id }}</td>
+                  <tr v-for="show in testResult.detected_shows" :key="show.tmdb_id || ('bgm-' + show.bgm_id)">
+                    <td>
+                      <span>{{ show.title }}</span>
+                      <v-chip v-if="show.is_anibt" size="x-small" variant="tonal" color="info" label class="ml-2">AniBT 直填</v-chip>
+                    </td>
+                    <td>
+                      <template v-if="show.tmdb_id">{{ show.tmdb_id }}</template>
+                      <v-chip v-else size="x-small" variant="tonal" color="info" label>BGM {{ show.bgm_id }}</v-chip>
+                    </td>
                     <td>
                       <span class="text-caption">
                         {{ show.total_episodes > 0 ? `S${show.season} E1-${show.total_episodes}` : `S${show.season}` }}
@@ -598,7 +636,7 @@ function formatDateTime(dateStr: string | null): string {
                         variant="tonal"
                         color="primary"
                         prepend-icon="mdi-plus"
-                        :loading="subscribingId === show.tmdb_id"
+                        :loading="subscribingId === showIdentity(show)"
                         @click="subscribeShow(show)"
                       >订阅</v-btn>
                       <v-chip v-else size="x-small" color="success" variant="tonal">

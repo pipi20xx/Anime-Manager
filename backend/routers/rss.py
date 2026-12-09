@@ -776,8 +776,10 @@ async def detect_and_subscribe(req: DetectSubscribeRequest):
     return result
 
 class DetectSubscribeShowRequest(BaseModel):
-    tmdb_id: str
-    title: str
+    tmdb_id: Optional[str] = ""
+    bgm_id: Optional[int] = None
+    bgm_title: Optional[str] = None
+    title: str = ""
     media_type: str = "tv"
     season: int = 1
     poster_path: Optional[str] = None
@@ -803,6 +805,8 @@ async def subscribe_show(req: DetectSubscribeShowRequest):
     """按 TMDB ID 直接创建订阅（已存在则跳过），筛选规格来自预览条目明细"""
     result = await RssDetector.subscribe_show(
         tmdb_id=req.tmdb_id,
+        bgm_id=req.bgm_id,
+        bgm_title=req.bgm_title,
         title=req.title,
         media_type=req.media_type,
         season=req.season,

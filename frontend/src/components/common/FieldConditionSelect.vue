@@ -81,5 +81,6 @@ const selected = computed<string[]>({
     density="compact"
     hide-no-data
     hide-selected
+    clearable
   />
 </template>

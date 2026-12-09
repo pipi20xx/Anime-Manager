@@ -5,7 +5,8 @@ import logging
 import httpx
 from typing import List, Dict, Any, Optional, Set, Tuple
 from datetime import datetime
-from sqlmodel import select
+from urllib.parse import urlparse
+from sqlmodel import select, or_
 
 from models import (
     RssDetectTask, Subscription, SubscriptionTemplate,
@@ -26,33 +27,75 @@ class RssDetector:
     """RSS 探测与自动订阅核心逻辑"""
 
     @staticmethod
+    def _looks_like_anibt(rss_url: str, content: bytes) -> bool:
+        """判定是否 AniBT 站点源。
+
+        优先看内容里的 AniBT 命名空间（可识别镜像/自定义域名，最可靠）；
+        再按 URL 主机或 AniBT 标准 RSS 路径兜底（内容异常时仍按来源类型处理）。
+        """
+        body = content or b""
+        try:
+            from anibt import ANIBT_NS
+            if ANIBT_NS.encode() in body or ANIBT_NS.strip("/").encode() in body:
+                return True
+        except Exception:
+            pass
+        try:
+            parsed = urlparse(rss_url or "")
+            host = (parsed.hostname or "").lower()
+            if host == "anibt.net" or host.endswith(".anibt.net") \
+                    or host == "anibt.moe" or host.endswith(".anibt.moe"):
+                return True
+            path = (parsed.path or "").lower()
+            if path.endswith("/rss/anime.xml") or path.endswith("/rss/magnets.xml"):
+                return True
+        except Exception:
+            pass
+        return False
+
+    @staticmethod
     async def parse_rss(rss_url: str) -> Tuple[List[Dict], Optional[str]]:
         """解析 RSS 链接，返回条目列表和错误信息。
 
-        统一按「订阅源类型 provider」判定：只有 AniBT 站点源（scheduler 分支）走结构化解析；
-        这里（预览/探测入口）一律按通用 RSS 解析，不因 URL 含 anibt.net 而自动切换。
+        - AniBT 站点源（按内容命名空间或主机/路径识别）：走 AniBT 结构化解析，
+          条目携带 site_facts，可直接按 bgmId 直填身份，无需 TMDB 识别；
+        - 其余来源：通用 RSS（feedparser）解析，行为保持不变。
         """
         from config_manager import ConfigManager
-        
+
         proxy = ConfigManager.get_proxy("rss")
         try:
             async with httpx.AsyncClient(proxy=proxy, timeout=30.0, follow_redirects=True) as client:
                 resp = await client.get(rss_url)
                 resp.raise_for_status()
                 content = resp.content
+        except Exception as e:
+            return [], f"RSS 解析失败: {str(e)}"
 
+        if RssDetector._looks_like_anibt(rss_url, content):
+            try:
+                from anibt import parse_entries as parse_anibt_entries, ensure_catalog
+                catalog = await ensure_catalog()
+                anibt_entries = await parse_anibt_entries(content, catalog=catalog or None)
+                if anibt_entries:
+                    return anibt_entries, None
+                logger.info("[RssDetector] AniBT 结构化解析无条目，回退通用解析")
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"[RssDetector] AniBT 结构化解析失败，回退通用解析: {e}")
+
+        try:
             parsed = feedparser.parse(content)
             entries = []
-            
+
             for entry in parsed.entries:
                 title = entry.get('title', 'No Title')
                 link = entry.get('link', '')
-                
+
                 for enc in entry.get('enclosures', []):
                     if enc.get('href'):
                         link = enc.get('href')
                         break
-                
+
                 raw_guid = entry.get('id', link)
                 entries.append({
                     'title': title,
@@ -61,9 +104,9 @@ class RssDetector:
                     'guid': normalize_guid(raw_guid),
                     'pub_date': entry.get('published', entry.get('updated', ''))
                 })
-            
+
             return entries, None
-            
+
         except Exception as e:
             return [], f"RSS 解析失败: {str(e)}"
 
@@ -146,10 +189,23 @@ class RssDetector:
         show_map: Dict[str, Dict] = {}
         failed_titles: List[str] = []
 
+        async def _is_subscribed(tmdb_id: Optional[str], bgm_id: Optional[str]) -> bool:
+            conds = []
+            if tmdb_id:
+                conds.append(Subscription.tmdb_id == str(tmdb_id))
+            if bgm_id:
+                conds.append(Subscription.bangumi_id == str(bgm_id))
+            if not conds:
+                return False
+            async with db.session_scope():
+                existing_sub = await db.first(Subscription, select(Subscription).where(or_(*conds)))
+            return existing_sub is not None
+
         for entry in entries:
             detail: Dict[str, Any] = {
                 "title": entry["title"],
-                "tmdb_id": None, "tmdb_title": None, "media_type": None,
+                "tmdb_id": None, "bgm_id": None, "tmdb_title": None, "bgm_title": None,
+                "media_type": None,
                 "season": None, "episode": None,
                 "resolution": None, "team": None, "source": None,
                 "video_encode": None, "audio_encode": None,
@@ -158,48 +214,62 @@ class RssDetector:
                 "filter_passed": False,
                 "filter_reason": "",
                 "is_subscribed": False,
+                "is_anibt": False,
             }
 
             final: Optional[Dict[str, Any]] = None
+            site_facts = entry.get("site_facts")
 
-            async with db.session_scope():
-                item_stmt = select(FeedItem).where(FeedItem.guid == entry["guid"])
-                item = await db.first(FeedItem, item_stmt)
+            if site_facts:
+                # AniBT 站点源：结构化标签直填（站点事实为准，无需 TMDB 识别）
+                final = site_facts
+            else:
+                async with db.session_scope():
+                    item_stmt = select(FeedItem).where(FeedItem.guid == entry["guid"])
+                    item = await db.first(FeedItem, item_stmt)
 
-            if item and item.tmdb_id and item.tmdb_id not in ("", "None"):
-                # 已落库且识别过：直接取缓存，避免重复请求 TMDB
-                final = {
-                    "tmdb_id": item.tmdb_id, "title": item.tmdb_title,
-                    "category": "电影" if item.media_type == "movie" else "剧集",
-                    "season": item.season, "episode": item.episode,
-                    "resolution": item.resolution, "team": item.team,
-                    "source": item.source, "video_encode": item.video_encode,
-                    "audio_encode": item.audio_encode, "video_effect": item.video_effect,
-                    "subtitle": item.subtitle, "platform": item.platform,
-                }
-            elif can_recognize:
-                # 未落库/识别未成功：内存中即时识别（仅当已有落库条目时回写缓存）
-                try:
-                    result, _logs = await MovieRecognizer.recognize_full(
-                        entry["title"], force_filename=True,
-                        anime_priority=global_anime_prio, bangumi_priority=bgm_prio,
-                        bangumi_failover=bgm_failover,
-                        batch_enhancement=True,
-                        description=None
-                    )
-                    if result.get("success") and result.get("final_result"):
-                        final = result["final_result"]
-                        if item:
-                            await RssManager.update_item_recognition(item.id, final)
-                except Exception as e:
-                    logger.warning(f"[RssDetector] 预览识别失败: {entry['title'][:50]} - {e}")
+                if item and (item.tmdb_id or item.bgm_id):
+                    # 已落库且识别过：直接取缓存，避免重复请求 TMDB
+                    final = {
+                        "tmdb_id": item.tmdb_id, "bgm_id": item.bgm_id,
+                        "title": item.tmdb_title, "bgm_title": item.bgm_title,
+                        "category": "电影" if item.media_type == "movie" else "剧集",
+                        "season": item.season, "episode": item.episode,
+                        "resolution": item.resolution, "team": item.team,
+                        "source": item.source, "video_encode": item.video_encode,
+                        "audio_encode": item.audio_encode, "video_effect": item.video_effect,
+                        "subtitle": item.subtitle, "platform": item.platform,
+                    }
+                elif can_recognize:
+                    # 未落库/识别未成功：内存中即时识别（仅当已有落库条目时回写缓存）
+                    try:
+                        result, _logs = await MovieRecognizer.recognize_full(
+                            entry["title"], force_filename=True,
+                            anime_priority=global_anime_prio, bangumi_priority=bgm_prio,
+                            bangumi_failover=bgm_failover,
+                            batch_enhancement=True,
+                            description=None
+                        )
+                        if result.get("success") and result.get("final_result"):
+                            final = result["final_result"]
+                            if item:
+                                await RssManager.update_item_recognition(item.id, final)
+                    except Exception as e:
+                        logger.warning(f"[RssDetector] 预览识别失败: {entry['title'][:50]} - {e}")
 
-            if final and final.get("tmdb_id") and str(final.get("tmdb_id")) not in ("", "None"):
-                tmdb_id = str(final["tmdb_id"])
+            raw_tmdb = final.get("tmdb_id") if final else None
+            raw_bgm = final.get("bgm_id") if final else None
+            tmdb_id = str(raw_tmdb) if raw_tmdb and str(raw_tmdb) not in ("", "None") else None
+            bgm_id = str(raw_bgm) if raw_bgm and str(raw_bgm) not in ("", "None") else None
+
+            if final and (tmdb_id or bgm_id):
+                show_title = final.get("bgm_title") or final.get("title")
                 detail.update({
                     "recognized": True,
                     "tmdb_id": tmdb_id,
-                    "tmdb_title": final.get("title"),
+                    "bgm_id": bgm_id,
+                    "tmdb_title": show_title,
+                    "bgm_title": final.get("bgm_title") or final.get("title"),
                     "media_type": "movie" if final.get("category") == "电影" else "tv",
                     "season": final.get("season") or 1,
                     "episode": str(final.get("episode")) if final.get("episode") is not None else None,
@@ -211,36 +281,38 @@ class RssDetector:
                     "subtitle": final.get("subtitle"),
                     "video_effect": final.get("video_effect"),
                     "platform": final.get("platform"),
+                    "is_anibt": bool(site_facts),
                 })
                 passed, reason = SubscriptionManager.check_subscription_filter(filter_cfg, final, entry["title"])
                 detail["filter_passed"] = passed
                 detail["filter_reason"] = reason
 
-                if tmdb_id not in show_map:
-                    async with db.session_scope():
-                        sub_stmt = select(Subscription).where(Subscription.tmdb_id == tmdb_id)
-                        existing_sub = await db.first(Subscription, sub_stmt)
-
-                    show_map[tmdb_id] = {
+                # 身份键：有 TMDB 用 TMDB；纯 BGMID 直通用 bgm:<id>
+                show_key = tmdb_id or f"bgm:{bgm_id}"
+                if show_key not in show_map:
+                    show_map[show_key] = {
                         "tmdb_id": tmdb_id,
-                        "title": final.get("title") or re.split(r'[/\[]', entry["title"])[0].strip(),
+                        "bgm_id": bgm_id,
+                        "title": show_title or re.split(r'[/\[]', entry["title"])[0].strip(),
                         "media_type": detail["media_type"],
                         "season": detail["season"],
                         "year": final.get("year"),
                         "poster_path": final.get("poster_path"),
                         "entry_count": 0,
                         "matched_entry_count": 0,
-                        "is_subscribed": existing_sub is not None
+                        "is_subscribed": await _is_subscribed(tmdb_id, bgm_id),
+                        "is_anibt": bool(site_facts),
                     }
-                elif not show_map[tmdb_id]["poster_path"] and final.get("poster_path"):
-                    show_map[tmdb_id]["poster_path"] = final.get("poster_path")
-                    if not show_map[tmdb_id]["year"]:
-                        show_map[tmdb_id]["year"] = final.get("year")
+                else:
+                    if not show_map[show_key]["poster_path"] and final.get("poster_path"):
+                        show_map[show_key]["poster_path"] = final.get("poster_path")
+                    if not show_map[show_key]["year"] and final.get("year"):
+                        show_map[show_key]["year"] = final.get("year")
 
-                show_map[tmdb_id]["entry_count"] += 1
+                show_map[show_key]["entry_count"] += 1
                 if passed:
-                    show_map[tmdb_id]["matched_entry_count"] += 1
-                detail["is_subscribed"] = show_map[tmdb_id]["is_subscribed"]
+                    show_map[show_key]["matched_entry_count"] += 1
+                detail["is_subscribed"] = show_map[show_key]["is_subscribed"]
             else:
                 failed_titles.append(entry["title"])
 
@@ -249,9 +321,23 @@ class RssDetector:
         detected_shows = list(show_map.values())
 
         for show in detected_shows:
-            show["total_episodes"] = await RssDetector._get_season_episode_count(
-                show["tmdb_id"], show.get("season", 1)
-            )
+            # 纯 BGMID 直通（无 TMDB）用 AniBT 季度目录取本季总集数；其余走 TMDB
+            if show.get("bgm_id") and not show.get("tmdb_id"):
+                try:
+                    from anibt import lookup_by_bgm
+                    info = await lookup_by_bgm(int(show["bgm_id"]))
+                except Exception:
+                    info = None
+                if info:
+                    show["total_episodes"] = int(info.get("episodes") or 0)
+                    if not show.get("year") and info.get("year"):
+                        show["year"] = str(info["year"])
+                else:
+                    show["total_episodes"] = 0
+            else:
+                show["total_episodes"] = await RssDetector._get_season_episode_count(
+                    show["tmdb_id"], show.get("season", 1)
+                )
 
         return {
             "total_entries": len(entries),
@@ -347,19 +433,53 @@ class RssDetector:
         for show in shows:
             if show.get("is_subscribed"):
                 skipped += 1
-                details.append({"tmdb_id": show["tmdb_id"], "title": show["title"], "status": "skipped"})
+                details.append({"tmdb_id": show.get("tmdb_id"), "bgm_id": show.get("bgm_id"),
+                                "title": show["title"], "status": "skipped"})
                 continue
-            
+
             try:
                 season = show.get("season", 1)
-                end_episode = await RssDetector._get_season_episode_count(show["tmdb_id"], season)
-                
+                tmdb_id = str(show.get("tmdb_id") or "").strip()
+                bgm_id = str(show.get("bgm_id") or "").strip()
+                if not tmdb_id and not bgm_id:
+                    raise ValueError("缺少 TMDB / BGM 身份")
+                is_bgm_only = bool(bgm_id) and not tmdb_id
+
+                year = show.get("year")
+                poster_path = show.get("poster_path")
+                if is_bgm_only:
+                    # 纯 BGMID 直通：集数/年份取 AniBT 季度目录，海报尽力取 Bangumi
+                    end_episode = int(show.get("total_episodes") or 0)
+                    try:
+                        from anibt import lookup_by_bgm
+                        info = await lookup_by_bgm(int(bgm_id))
+                    except Exception:
+                        info = None
+                    if info:
+                        if not end_episode:
+                            end_episode = int(info.get("episodes") or 0)
+                        if not year and info.get("year"):
+                            year = str(info["year"])
+                    if not poster_path:
+                        try:
+                            from recognition.data_provider.bangumi.client import BangumiProvider
+                            _bgm = await BangumiProvider.get_subject_details(int(bgm_id))
+                            if _bgm:
+                                poster_path = _bgm.get("poster_path") or poster_path
+                                if not year and _bgm.get("year"):
+                                    year = str(_bgm["year"])
+                        except Exception:
+                            pass
+                else:
+                    end_episode = await RssDetector._get_season_episode_count(tmdb_id, season)
+
                 sub = Subscription(
-                    tmdb_id=show["tmdb_id"],
+                    tmdb_id=tmdb_id,
+                    bangumi_id=bgm_id or None,
                     media_type=show.get("media_type", "tv"),
                     title=show["title"],
-                    year=show.get("year"),
-                    poster_path=show.get("poster_path"),
+                    year=year,
+                    poster_path=poster_path,
                     season=season,
                     start_episode=1,
                     end_episode=end_episode,
@@ -382,18 +502,22 @@ class RssDetector:
                     target_feeds=target_feeds or (tmpl.target_feeds if tmpl else None),
                     quality_profile_id=quality_profile_id or (tmpl.quality_profile_id if tmpl else None),
                 )
-                
+
                 async with db.session_scope():
                     saved = await db.save(sub)
-                
+
                 created += 1
                 ep_info = f"S{season} E1-{end_episode}" if end_episode > 0 else f"S{season}"
-                details.append({"tmdb_id": show["tmdb_id"], "title": show["title"], "status": "created", "episode_info": ep_info})
+                if is_bgm_only:
+                    ep_info += " · BGM直通"
+                details.append({"tmdb_id": tmdb_id or None, "bgm_id": bgm_id or None,
+                                "title": show["title"], "status": "created", "episode_info": ep_info})
                 await log_task(task_id, f"  ✅ 已订阅: {show['title']} ({ep_info})")
-                
+
             except Exception as e:
                 skipped += 1
-                details.append({"tmdb_id": show["tmdb_id"], "title": show["title"], "status": "error", "message": str(e)})
+                details.append({"tmdb_id": show.get("tmdb_id"), "bgm_id": show.get("bgm_id"),
+                                "title": show["title"], "status": "error", "message": str(e)})
                 await log_task(task_id, f"  ❌ 订阅失败: {show['title']} - {str(e)}", "ERROR")
         
         result = {
@@ -419,8 +543,8 @@ class RssDetector:
 
     @staticmethod
     async def subscribe_show(
-        tmdb_id: str,
-        title: str,
+        tmdb_id: str = "",
+        title: str = "",
         media_type: str = "tv",
         season: int = 1,
         poster_path: Optional[str] = None,
@@ -434,43 +558,80 @@ class RssDetector:
         target_feeds: Optional[str] = None,
         quality_profile_id: Optional[int] = None,
         tags: Optional[str] = None,
+        bgm_id: Optional[int] = None,
+        bgm_title: Optional[str] = None,
         **filter_kwargs
     ) -> Dict[str, Any]:
         """
-        从预览结果直接添加单个订阅（按 TMDB ID 去重，不重复创建）。
-        筛选规格由前端从预览条目明细中提取后传入，未传的字段回退到默认模板。
-        海报/年份优先使用预览识别结果，缺失时从 TMDB 现查兜底。
-        """
-        tmdb_id = str(tmdb_id)
+        从预览结果直接添加单个订阅：
+        - 有 TMDB → 按 TMDB ID 去重创建；
+        - 纯 BGMID 直通（AniBT 源、无 TMDB）→ 按 Bangumi ID 去重创建，仅 AniBT 源可追更。
 
+        筛选规格由前端从预览条目明细中提取后传入，未传的字段回退到默认模板。
+        海报/年份优先使用预览结果，缺失时从 TMDB（或 Bangumi）现查兜底。
+        """
+        tmdb_id = str(tmdb_id or "").strip()
+        bgm_id_str = str(bgm_id).strip() if bgm_id not in (None, "") else ""
+        if not tmdb_id and not bgm_id_str:
+            return {"success": False, "error": "缺少 TMDB / BGM 身份，无法订阅"}
+        is_bgm_only = not tmdb_id
+
+        # 去重：TMDB 或 BGM 身份任一命中即视为已存在
+        conds = []
+        if tmdb_id:
+            conds.append(Subscription.tmdb_id == tmdb_id)
+        if bgm_id_str:
+            conds.append(Subscription.bangumi_id == bgm_id_str)
         async with db.session_scope():
-            existing = await db.first(
-                Subscription, select(Subscription).where(Subscription.tmdb_id == tmdb_id)
-            )
+            existing = await db.first(Subscription, select(Subscription).where(or_(*conds)))
         if existing:
             return {"success": True, "created": False, "message": f"《{existing.title}》已存在订阅"}
 
-        if not poster_path:
+        if is_bgm_only:
+            if not title:
+                title = bgm_title or ""
             try:
-                from recognition.data_provider.tmdb.client import TMDBProvider
-                details = await TMDBProvider().get_subject_details(tmdb_id, media_type or "tv")
-                if details:
-                    poster_path = details.get("poster_path") or poster_path
-                    if not year:
-                        date_val = details.get("release_date") or details.get("first_air_date") or ""
-                        year = str(date_val)[:4] or None
-            except Exception as e:
-                logger.warning(f"[RssDetector] 订阅海报查询失败: {tmdb_id} - {e}")
+                from anibt import lookup_by_bgm
+                info = await lookup_by_bgm(int(bgm_id_str))
+            except Exception:
+                info = None
+            end_episode = int(info.get("episodes") or 0) if info else 0
+            if not year and info and info.get("year"):
+                year = str(info["year"])
+            if not title and info and info.get("title"):
+                title = info["title"]
+            if not poster_path:
+                try:
+                    from recognition.data_provider.bangumi.client import BangumiProvider
+                    _bgm = await BangumiProvider.get_subject_details(int(bgm_id_str))
+                    if _bgm:
+                        poster_path = _bgm.get("poster_path") or poster_path
+                        if not year and _bgm.get("year"):
+                            year = str(_bgm["year"])
+                except Exception as e:
+                    logger.warning(f"[RssDetector] BGM 订阅海报查询失败: {bgm_id_str} - {e}")
+        else:
+            if not poster_path:
+                try:
+                    from recognition.data_provider.tmdb.client import TMDBProvider
+                    details = await TMDBProvider().get_subject_details(tmdb_id, media_type or "tv")
+                    if details:
+                        poster_path = details.get("poster_path") or poster_path
+                        if not year:
+                            date_val = details.get("release_date") or details.get("first_air_date") or ""
+                            year = str(date_val)[:4] or None
+                except Exception as e:
+                    logger.warning(f"[RssDetector] 订阅海报查询失败: {tmdb_id} - {e}")
+            end_episode = await RssDetector._get_season_episode_count(tmdb_id, season)
 
         tmpl = None
         async with db.session_scope():
             stmt = select(SubscriptionTemplate).where(SubscriptionTemplate.is_default == True)
             tmpl = await db.first(SubscriptionTemplate, stmt)
 
-        end_episode = await RssDetector._get_season_episode_count(tmdb_id, season)
-
         sub = Subscription(
             tmdb_id=tmdb_id,
+            bangumi_id=bgm_id_str or None,
             media_type=media_type or "tv",
             title=title,
             year=year,
@@ -502,8 +663,14 @@ class RssDetector:
             saved = await db.save(sub)
 
         ep_info = f"S{season} E1-{end_episode}" if end_episode > 0 else f"S{season}"
-        log_audit("RSS探测", "预览订阅", f"已订阅: {saved.title} ({ep_info}) TMDB: {tmdb_id}")
-        return {"success": True, "created": True, "subscription_id": saved.id, "end_episode": end_episode}
+        if is_bgm_only:
+            ep_info += " · BGM直通"
+        identity_label = f"BGM: {bgm_id_str}" if is_bgm_only else f"TMDB: {tmdb_id}"
+        log_audit("RSS探测", "预览订阅", f"已订阅: {saved.title} ({ep_info}) {identity_label}")
+        return {
+            "success": True, "created": True, "subscription_id": saved.id,
+            "end_episode": end_episode, "bgm_id": bgm_id_str or None,
+        }
 
     @staticmethod
     async def run_scheduled_tasks():
