@@ -289,7 +289,8 @@ class NotificationRenderer:
             f"⚡️ <b>规则命中下载</b>\n\n"
             f"📋 <b>规则：</b>{rule_name}\n"
             f"📥 <b>下载：</b>{client_name}\n\n"
-            f"📦 <b>资源：</b><code>{title}</code>\n"
+            f"📦 <b>资源：</b><code>{title}</code>\n\n"
+            f"─── 来自 下载规则 ───"
         )
 
     def _render_strm_task_finished(self, n: "Notification") -> str:
@@ -427,7 +428,7 @@ class NotificationRenderer:
             lines.append(f"\n🔢 <b>{ep_str}</b> 💾 {file_size}")
             lines.append(f"📄 <code>{file_name}</code>")
 
-        return "\n".join(lines)
+        return "\n".join(lines) + "\n\n─── 来自 整理任务 ───"
 
     def _render_organize_single(self, d: dict) -> str:
         """单集入库显示（电影 / 兼容旧格式）。"""
@@ -468,7 +469,8 @@ class NotificationRenderer:
             f"👥 <b>组名：</b>{team}\n"
             f"💾 <b>大小：</b>{file_size}\n"
             f"⏱️ <b>用时：</b>{duration}\n\n"
-            f"📄 <b>原始：</b><code>{file_name}</code>\n"
+            f"📄 <b>原始：</b><code>{file_name}</code>\n\n"
+            f"─── 来自 整理任务 ───"
         )
 
     def _render_organize_failed(self, n: "Notification") -> str:
@@ -481,7 +483,8 @@ class NotificationRenderer:
             f"📄 <b>文件：</b><code>{file_name}</code>\n"
             f"❌ <b>错误：</b>{error}\n"
             f"📂 <b>路径：</b><code>{file_path}</code>\n\n"
-            f"请检查识别结果或目标磁盘挂载状态。"
+            f"请检查识别结果或目标磁盘挂载状态。\n\n"
+            f"─── 来自 整理任务 ───"
         )
 
     def _render_library_new(self, n: "Notification") -> str:
