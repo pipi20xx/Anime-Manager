@@ -291,19 +291,117 @@ class SubscriptionTemplate(SQLModel, table=True):
     auto_fill: bool = Field(default=True)
     created_at: datetime = Field(default_factory=datetime.now)
 
-class SubscribedEpisode(SQLModel, table=True):
-    __tablename__ = "subscribed_episodes"
+class SubscriptionEpisodeState(SQLModel, table=True):
+    """订阅集「当前状态/去重」台账（替代旧 subscribed_episodes）。
+
+    一行 = 某身份的一集，冲突即更新（UPSERT）。记录当前最新、最全的事实，
+    供 is_episode_downloaded / 追更 / 补全去重使用。历史流水见 SubscriptionHistoryEvent。
+    state: downloaded / fill / emby_exists / tmdb_blocked / notified
+    """
+    __tablename__ = "subscription_episode_states"
     __table_args__ = {"schema": get_public_schema()}
+    __admin_name__ = "订阅集状态"
     id: Optional[int] = Field(default=None, primary_key=True)
-    tmdb_id: str = Field(index=True)
-    bgm_id: Optional[str] = Field(default=None, index=True)  # BGM 身份键（AniBT 直填，无 tmdb 时参与去重/洗版）
+    tmdb_id: Optional[str] = Field(default=None, index=True)
+    bgm_id: Optional[str] = Field(default=None, index=True)
     media_type: str = Field(default="tv", index=True)
-    season: int
-    episode: int
+    season: int = Field(default=1)
+    episode: int = Field(default=0)  # 电影/合集使用 0
+    is_batch: bool = Field(default=False)
+    end_episode: Optional[int] = None
+    state: str = Field(default="downloaded", index=True)
+    subscription_id: Optional[int] = Field(default=None, index=True)
+    # 作品
+    anime_title: Optional[str] = None
+    anime_title_original: Optional[str] = None
+    year: Optional[str] = None
+    poster_path: Optional[str] = None
+    secondary_category: Optional[str] = None
+    # 资源事实（沿用旧字段名 title 作为原始资源标题，保持读取兼容）
     title: Optional[str] = None
+    resolution: Optional[str] = None
+    team: Optional[str] = None
+    source: Optional[str] = None
+    video_encode: Optional[str] = None
+    audio_encode: Optional[str] = None
+    subtitle: Optional[str] = None
+    video_effect: Optional[str] = None
+    platform: Optional[str] = None
+    quality_score: int = Field(default=0)
+    quality_profile_id: Optional[int] = None
+    # 下载
     info_hash: Optional[str] = Field(default=None, index=True)
-    quality_score: int = Field(default=0) # 记录下载时的质量分数
+    torrent_filename: Optional[str] = None
+    torrent_size: Optional[int] = Field(default=None, sa_column=Column(BigInteger))
+    client_id: Optional[str] = None
+    save_path: Optional[str] = None
+    # 来源
+    guid: Optional[str] = Field(default=None, index=True)
+    feed_id: Optional[int] = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=datetime.now)
+    updated_at: datetime = Field(default_factory=datetime.now)
     download_at: datetime = Field(default_factory=datetime.now, nullable=True)
+
+
+class SubscriptionHistoryEvent(SQLModel, table=True):
+    """订阅历史事件流水（append-only，永不覆盖）。
+
+    每次订阅命中/洗版/补全/Emby占位/TMDB屏蔽/播出提醒都追加一行完整快照，
+    是「订阅历史」页面的数据源。订阅被删也保留快照。
+    """
+    __tablename__ = "subscription_history_events"
+    __table_args__ = {"schema": get_public_schema()}
+    __admin_name__ = "订阅历史事件"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    event_type: str = Field(index=True)  # download/upgrade/fill/emby_exists/tmdb_blocked/notified/download_failed
+    event_at: datetime = Field(default_factory=datetime.now, index=True)
+    trigger: Optional[str] = None  # rss/jackett_fill/anibt_fill/notifier
+    task_id: Optional[str] = Field(default=None, index=True)
+    matched_by: Optional[str] = None  # tmdb/bgm
+    # 订阅快照
+    subscription_id: Optional[int] = Field(default=None, index=True)
+    subscription_title: Optional[str] = None
+    settings_snapshot: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(get_json_type()))
+    # 作品
+    tmdb_id: Optional[str] = Field(default=None, index=True)
+    bgm_id: Optional[str] = Field(default=None, index=True)
+    media_type: Optional[str] = None
+    anime_title: Optional[str] = None
+    anime_title_original: Optional[str] = None
+    year: Optional[str] = None
+    poster_path: Optional[str] = None
+    category: Optional[str] = None
+    # 集
+    season: Optional[int] = None
+    episode: Optional[int] = None
+    end_episode: Optional[int] = None
+    is_batch: Optional[bool] = None
+    episode_title: Optional[str] = None
+    # 资源事实
+    release_title: Optional[str] = None
+    resolution: Optional[str] = None
+    team: Optional[str] = None
+    source: Optional[str] = None
+    video_encode: Optional[str] = None
+    audio_encode: Optional[str] = None
+    subtitle: Optional[str] = None
+    video_effect: Optional[str] = None
+    platform: Optional[str] = None
+    quality_score: Optional[int] = None
+    quality_profile_id: Optional[int] = None
+    # 下载
+    info_hash: Optional[str] = Field(default=None, index=True)
+    torrent_filename: Optional[str] = None
+    torrent_size: Optional[int] = Field(default=None, sa_column=Column(BigInteger))
+    client_id: Optional[str] = None
+    save_path: Optional[str] = None
+    download_state: Optional[str] = None
+    error_message: Optional[str] = Field(default=None, sa_column=Column(Text))
+    # 来源
+    guid: Optional[str] = Field(default=None, index=True)
+    feed_id: Optional[int] = Field(default=None, index=True)
+    feed_title: Optional[str] = None
+    pub_date: Optional[str] = None
 
 class OrganizeHistory(SQLModel, table=True):
     __tablename__ = "organize_history"

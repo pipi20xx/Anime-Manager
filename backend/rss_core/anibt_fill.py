@@ -23,6 +23,7 @@ from models import Feed, Rule, Subscription
 from notification import notification_manager
 from rss_core.matcher import Matcher
 from rss_core.subscription_manager import SubscriptionManager
+from subscription_history import SubscriptionHistoryService
 from task_history import log_task
 
 logger = logging.getLogger("AniBTFill")
@@ -161,18 +162,35 @@ async def run_anibt_direct_fill(
         )
         if not success:
             await _log(f"推送失败: {entry.get('title')} - {error_msg}", l_type="warn")
+            try:
+                await SubscriptionHistoryService.record(
+                    "download_failed", subscription=sub, recognition=facts,
+                    item={"title": entry.get("title"), "guid": entry.get("guid"), "feed_id": feed.id},
+                    trigger="anibt_fill",
+                    season=(0 if movie else season),
+                    episode=(0 if movie else (episodes[0] if episodes else 0)),
+                    error_message=error_msg, download_state="failed",
+                )
+            except Exception:
+                pass
             return False
 
         title = entry.get("title")
+        item_ctx = {"title": title, "guid": entry.get("guid"), "feed_id": feed.id}
         if movie:
-            await SubscriptionManager.add_subscribed_episode(
-                "", "movie", 0, 0, title=title, info_hash=info_hash, bgm_id=bgm_id
+            await SubscriptionHistoryService.record(
+                "fill", subscription=sub, recognition=facts, item=item_ctx,
+                trigger="anibt_fill", season=0, episode=0, info_hash=info_hash,
+                client_id=sub.target_client_id, save_path=sub.save_path,
+                download_state="pushed",
             )
         else:
             for ep in (episodes or []):
-                await SubscriptionManager.add_subscribed_episode(
-                    "", sub.media_type, season, ep, title=title,
-                    info_hash=info_hash, bgm_id=bgm_id
+                await SubscriptionHistoryService.record(
+                    "fill", subscription=sub, recognition=facts, item=item_ctx,
+                    trigger="anibt_fill", season=season, episode=ep, info_hash=info_hash,
+                    client_id=sub.target_client_id, save_path=sub.save_path,
+                    download_state="pushed",
                 )
         return True
 

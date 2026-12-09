@@ -31,6 +31,7 @@ from models import Subscription
 from notification import notification_manager
 from recognition.recognizer import MovieRecognizer
 from rss_core.subscription_manager import SubscriptionManager
+from subscription_history import SubscriptionHistoryService
 from task_history import finish_task, log_task, start_task
 
 logger = logging.getLogger("SearchService")
@@ -313,24 +314,31 @@ async def run_subscription_fill(
             )
 
             if success:
-                # 写入操作依然开启短 session
-                async with db.session_scope():
-                    if sub.media_type == "tv":
-                        if is_batch and end_ep:
-                            for ep_num in range(episode, end_ep + 1):
-                                await SubscriptionManager.add_subscribed_episode(
-                                    sub.tmdb_id, sub.media_type, season or 1, ep_num, title=title
-                                )
-                        else:
-                            await SubscriptionManager.add_subscribed_episode(
-                                sub.tmdb_id, sub.media_type, season or 1, episode, title=title
+                item_ctx = {"title": title}
+                if sub.media_type == "tv":
+                    if is_batch and end_ep:
+                        for ep_num in range(episode, end_ep + 1):
+                            await SubscriptionHistoryService.record(
+                                "fill", subscription=sub, recognition=final, item=item_ctx,
+                                trigger="jackett_fill", season=season or 1, episode=ep_num,
+                                is_batch=True, end_episode=end_ep,
+                                client_id=sub.target_client_id, save_path=sub.save_path,
+                                download_state="pushed",
                             )
                     else:
-                        await SubscriptionManager.add_subscribed_episode(
-                            sub.tmdb_id, sub.media_type, 0, 0, title=title
+                        await SubscriptionHistoryService.record(
+                            "fill", subscription=sub, recognition=final, item=item_ctx,
+                            trigger="jackett_fill", season=season or 1, episode=episode,
+                            client_id=sub.target_client_id, save_path=sub.save_path,
+                            download_state="pushed",
                         )
-
-                    # [彻底解耦] 补全操作不写入全局 DownloadHistory，只维护 SubscribedEpisode
+                else:
+                    await SubscriptionHistoryService.record(
+                        "fill", subscription=sub, recognition=final, item=item_ctx,
+                        trigger="jackett_fill", season=0, episode=0,
+                        client_id=sub.target_client_id, save_path=sub.save_path,
+                        download_state="pushed",
+                    )
 
                 pushed_count += 1
                 await _log(f"成功补全推送: {title}", l_type="hit")
@@ -351,6 +359,17 @@ async def run_subscription_fill(
                 if await check_is_completed():
                     await _log("补全圆满结束。", l_type="finish")
                     break
+            else:
+                try:
+                    await SubscriptionHistoryService.record(
+                        "download_failed", subscription=sub, recognition=final,
+                        item={"title": title}, trigger="jackett_fill",
+                        season=(season or 1 if sub.media_type == "tv" else 0),
+                        episode=(episode if sub.media_type == "tv" else 0),
+                        error_message=str(_msg), download_state="failed",
+                    )
+                except Exception:
+                    pass
 
         except Exception as e:
             await _log(f"处理错误: {str(e)}", l_type="warn")

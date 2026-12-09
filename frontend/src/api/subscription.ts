@@ -60,6 +60,39 @@ export const subscriptionApi = {
   saveTemplate: (body: any) => api.post<any>('/api/subscriptions/templates', body),
   deleteTemplate: (id: number) => api.delete<any>(`/api/subscriptions/templates/${id}`),
 
+  // --- Subscription History（订阅历史） ---
+  getSubscriptionHistory: (params: Record<string, any> = {}) => {
+    const qs = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+    })
+    const q = qs.toString()
+    return api.get<any>(`/api/subscription-history/events${q ? `?${q}` : ''}`)
+  },
+  getSubscriptionHistoryStats: (params: Record<string, any> = {}) => {
+    const qs = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+    })
+    const q = qs.toString()
+    return api.get<any>(`/api/subscription-history/stats${q ? `?${q}` : ''}`)
+  },
+  getSubscriptionHistoryEvent: (id: number) => api.get<any>(`/api/subscription-history/events/${id}`),
+  getSubscriptionHistoryTimeline: (params: { tmdb_id?: string; bgm_id?: string; limit?: number }) => {
+    const qs = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+    })
+    return api.get<any>(`/api/subscription-history/timeline?${qs.toString()}`)
+  },
+  getSubscriptionEpisodeStates: (params: { tmdb_id?: string; bgm_id?: string; media_type?: string }) => {
+    const qs = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+    })
+    return api.get<any>(`/api/subscription-history/states?${qs.toString()}`)
+  },
+
   // --- TMDB Blocklist ---
   getTmdbBlocklist: () => api.get<any>('/api/tmdb-blocklist'),
   addTmdbBlocklistItem: (body: any) => api.post<any>('/api/tmdb-blocklist', body),

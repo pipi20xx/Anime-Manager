@@ -2,11 +2,12 @@ import asyncio
 import logging
 from typing import List, Dict, Any, Optional, Tuple
 from sqlmodel import select, and_
-from models import Subscription, Rule, FeedItem, DownloadHistory, Feed, FilterRule, QualityProfile, SubscribedEpisode
+from models import Subscription, Rule, FeedItem, DownloadHistory, Feed, FilterRule, QualityProfile, SubscriptionEpisodeState
 from recognition.recognizer import MovieRecognizer
 from rss_core.field_match import check_conditions, ARCHIVE_CONDITION_KEYS
 from config_manager import ConfigManager
 from rss_core.subscription_manager import SubscriptionManager
+from subscription_history import SubscriptionHistoryService
 from rss_core.manager import RssManager
 from rss_core.matcher import Matcher
 from logger import log_audit
@@ -292,16 +293,27 @@ class SubscriptionMatcher:
                                 continue
                         except:
                             continue
-                        await SubscriptionManager.add_subscribed_episode(
-                            _sub.tmdb_id, _sub.media_type, _season, _ep_num,
-                            title=f"TMDB屏蔽列表: {title}"
+                        await SubscriptionHistoryService.record(
+                            "tmdb_blocked",
+                            subscription=_sub,
+                            recognition=meta,
+                            item={"title": title, "guid": guid, "feed_id": feed_id},
+                            trigger="rss",
+                            season=_season,
+                            episode=_ep_num,
+                            download_state="blocked",
                         )
                         if _sub.end_episode > 0:
                             await SubscriptionManager.check_and_complete_subscription(_sub.id)
                     else:
-                        await SubscriptionManager.add_subscribed_episode(
-                            _sub.tmdb_id, _sub.media_type, 0, 0,
-                            title=f"TMDB屏蔽列表: {title}"
+                        await SubscriptionHistoryService.record(
+                            "tmdb_blocked",
+                            subscription=_sub,
+                            recognition=meta,
+                            item={"title": title, "guid": guid, "feed_id": feed_id},
+                            trigger="rss",
+                            season=0, episode=0,
+                            download_state="blocked",
                         )
 
         async with db.session_scope():
@@ -539,16 +551,27 @@ class SubscriptionMatcher:
                                                         continue
                                                 except:
                                                     continue
-                                                await SubscriptionManager.add_subscribed_episode(
-                                                    _emby_sub.tmdb_id, _emby_sub.media_type, _emby_season, _ep_num,
-                                                    title=f"Emby库已存在: {title}"
+                                                await SubscriptionHistoryService.record(
+                                                    "emby_exists",
+                                                    subscription=_emby_sub,
+                                                    recognition=final_result,
+                                                    item={"title": title, "guid": guid, "feed_id": db_item.feed_id},
+                                                    trigger="rss",
+                                                    season=_emby_season,
+                                                    episode=_ep_num,
+                                                    download_state="emby_exists",
                                                 )
                                                 if _emby_sub.end_episode > 0:
                                                     await SubscriptionManager.check_and_complete_subscription(_emby_sub.id)
                                             elif _emby_type == "电影":
-                                                await SubscriptionManager.add_subscribed_episode(
-                                                    _emby_sub.tmdb_id, _emby_sub.media_type, 0, 0,
-                                                    title=f"Emby库已存在: {title}"
+                                                await SubscriptionHistoryService.record(
+                                                    "emby_exists",
+                                                    subscription=_emby_sub,
+                                                    recognition=final_result,
+                                                    item={"title": title, "guid": guid, "feed_id": db_item.feed_id},
+                                                    trigger="rss",
+                                                    season=0, episode=0,
+                                                    download_state="emby_exists",
                                                 )
 
                                     from models import DownloadHistory
@@ -825,10 +848,15 @@ class SubscriptionMatcher:
                                     await cleanup()
                                 if exists_in_emby:
                                     logger.info(f"订阅 '{sub.title}' Emby已存在，跳过下载: {title} S{season}E{episode}")
-                                    await SubscriptionManager.add_subscribed_episode(
-                                        sub.tmdb_id, sub.media_type, season, episode,
-                                        title=f"Emby库已存在: {title}",
-                                        bgm_id=bgm_id
+                                    await SubscriptionHistoryService.record(
+                                        "emby_exists",
+                                        subscription=sub,
+                                        recognition=recognition_data,
+                                        item={"title": title, "guid": guid, "feed_id": db_item.feed_id},
+                                        trigger="rss",
+                                        season=(season if sub.media_type == "tv" else 0),
+                                        episode=(episode if sub.media_type == "tv" else 0),
+                                        download_state="emby_exists",
                                     )
                                     # 记录历史防止后续重复处理
                                     async with db.session_scope():
@@ -866,28 +894,40 @@ class SubscriptionMatcher:
                     
                     if success:
                         matched_count += 1
+                        event_type = "upgrade" if is_upgrade else "download"
+                        item_ctx = {
+                            "title": title,
+                            "guid": guid,
+                            "feed_id": getattr(db_item, "feed_id", None),
+                            "pub_date": entry.get("pub_date"),
+                        }
                         if sub.media_type == "tv":
-                            if is_batch and end_ep:
-                                for ep_num in range(episode, end_ep + 1):
-                                    await SubscriptionManager.add_subscribed_episode(
-                                        sub.tmdb_id, sub.media_type, season, ep_num, 
-                                        title=title, info_hash=info_hash, 
-                                        quality_score=current_score, profile_id=sub.quality_profile_id,
-                                        bgm_id=bgm_id
-                                    )
-                            else:
-                                await SubscriptionManager.add_subscribed_episode(
-                                    sub.tmdb_id, sub.media_type, season, episode, 
-                                    title=title, info_hash=info_hash,
-                                    quality_score=current_score, profile_id=sub.quality_profile_id,
-                                    bgm_id=bgm_id
-                                )
+                            ep_list = list(range(episode, end_ep + 1)) if (is_batch and end_ep) else [episode]
+                            eff_season = season
+                            eff_end = end_ep if (is_batch and end_ep) else None
                         else:
-                            await SubscriptionManager.add_subscribed_episode(
-                                sub.tmdb_id, sub.media_type, 0, 0, 
-                                title=title, info_hash=info_hash,
-                                quality_score=current_score, profile_id=sub.quality_profile_id,
-                                bgm_id=bgm_id
+                            ep_list = [0]
+                            eff_season = 0
+                            eff_end = None
+                        for _ep in ep_list:
+                            await SubscriptionHistoryService.record(
+                                event_type,
+                                subscription=sub,
+                                recognition=recognition_data,
+                                item=item_ctx,
+                                trigger="rss",
+                                task_id=task_id,
+                                matched_by=matched_by,
+                                season=eff_season,
+                                episode=_ep,
+                                is_batch=bool(is_batch and sub.media_type == "tv"),
+                                end_episode=eff_end,
+                                info_hash=info_hash,
+                                quality_score=current_score,
+                                quality_profile_id=sub.quality_profile_id,
+                                client_id=sub.target_client_id,
+                                save_path=sub.save_path,
+                                download_state="pushed",
                             )
                         
                         log_audit("订阅", action_log, f"订阅 '{sub.title}' 匹配并推送成功: {title} (Score: {current_score})")
@@ -910,6 +950,28 @@ class SubscriptionMatcher:
                         log_audit("订阅", "推送失败", f"订阅 '{sub.title}' 推送至客户端失败: {title}", level="ERROR")
                         if task_id:
                             await log_task(task_id, f"    ❌ [{sub.title}] 推送失败: {title} - {error_msg}", "ERROR")
+
+                        # 记录「推送失败」事件（不改状态，仍可在历史页排查）
+                        try:
+                            await SubscriptionHistoryService.record(
+                                "download_failed",
+                                subscription=sub,
+                                recognition=recognition_data,
+                                item={"title": title, "guid": guid,
+                                      "feed_id": getattr(db_item, "feed_id", None),
+                                      "pub_date": entry.get("pub_date")},
+                                trigger="rss",
+                                task_id=task_id,
+                                matched_by=matched_by,
+                                season=(season if sub.media_type == "tv" else 0),
+                                episode=(episode if sub.media_type == "tv" else 0),
+                                is_batch=bool(is_batch and sub.media_type == "tv"),
+                                end_episode=(end_ep if is_batch else None),
+                                error_message=error_msg,
+                                download_state="failed",
+                            )
+                        except Exception as _he:
+                            logger.warning(f"[订阅历史] 失败事件写入失败: {_he}")
                         
                         from datetime import datetime
                         config = ConfigManager.get_config()

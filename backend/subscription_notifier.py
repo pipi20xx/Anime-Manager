@@ -4,7 +4,7 @@ from datetime import datetime, date
 from typing import List, Dict, Any, Optional
 from sqlmodel import select
 from database import db
-from models import Subscription, CalendarSubject, SubscribedEpisode
+from models import Subscription, CalendarSubject, SubscriptionEpisodeState
 from notification import notification_manager
 from recognition.data_provider.tmdb.client import TMDBProvider
 from logger import log_audit
@@ -110,12 +110,12 @@ class SubscriptionNotifier:
                     if air_date > today:
                         continue
                     
-                    stmt = select(SubscribedEpisode).where(
-                        SubscribedEpisode.tmdb_id == str(sub.tmdb_id),
-                        SubscribedEpisode.season == sub.season,
-                        SubscribedEpisode.episode == ep_num
+                    stmt = select(SubscriptionEpisodeState).where(
+                        SubscriptionEpisodeState.tmdb_id == str(sub.tmdb_id),
+                        SubscriptionEpisodeState.season == sub.season,
+                        SubscriptionEpisodeState.episode == ep_num
                     )
-                    exists = await db.first(SubscribedEpisode, stmt)
+                    exists = await db.first(SubscriptionEpisodeState, stmt)
                     
                     if not exists:
                         new_episodes.append({
@@ -129,6 +129,16 @@ class SubscriptionNotifier:
                         await SubscriptionNotifier._mark_episode_notified(
                             sub.tmdb_id, sub.media_type, sub.season, ep_num
                         )
+                        # 记录「播出提醒」事件（不代表已下载）
+                        try:
+                            from subscription_history import SubscriptionHistoryService
+                            await SubscriptionHistoryService.record(
+                                "notified", subscription=sub, trigger="notifier",
+                                season=sub.season, episode=ep_num,
+                                episode_title=ep.get("name"), recognition={"media_type": sub.media_type},
+                            )
+                        except Exception as _e:
+                            logger.warning(f"[订阅提醒] 写入订阅历史失败: {_e}")
             
             if new_episodes:
                 await SubscriptionNotifier._update_calendar_cache(sub, episodes)
@@ -140,15 +150,9 @@ class SubscriptionNotifier:
     
     @staticmethod
     async def _mark_episode_notified(tmdb_id: str, media_type: str, season: int, episode: int):
-        """标记剧集已通知"""
-        async with db.session_scope():
-            ep_record = SubscribedEpisode(
-                tmdb_id=str(tmdb_id),
-                media_type=media_type,
-                season=season,
-                episode=episode
-            )
-            await db.save(ep_record)
+        """标记剧集已通知（写入集状态 state=notified，不视为已下载）。"""
+        from rss_core.subscription_manager import SubscriptionManager
+        await SubscriptionManager.mark_episode_notified(tmdb_id, media_type, season, episode)
     
     @staticmethod
     async def _update_calendar_cache(sub: Subscription, episodes: List[Dict]):

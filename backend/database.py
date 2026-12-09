@@ -256,6 +256,13 @@ async def init_db():
     
     await migrate_columns()
 
+    # 订阅历史（新表）结构加固：唯一索引等（幂等；旧表 subscribed_episodes 不处理）
+    try:
+        from subscription_history.schema import ensure_schema
+        await ensure_schema()
+    except Exception as _e:
+        print(f"[订阅历史] ensure_schema 跳过: {_e}")
+
     # [数据迁移] 整理历史补 BGM ID：bgm_id 列新增前入库的老记录（tmdb_id 为空 = BGM 直通）
     # 用同名且 bgm_id 唯一的文件哈希回填，幂等（只补 bgm_id 为空的行）。
     try:

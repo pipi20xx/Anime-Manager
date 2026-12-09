@@ -2,10 +2,11 @@ from fastapi import APIRouter, HTTPException
 import asyncio
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel
-from models import Feed, Rule, DownloadHistory, FeedItem, Subscription, SubscribedEpisode, RssDetectTask
+from models import Feed, Rule, DownloadHistory, FeedItem, Subscription, SubscriptionEpisodeState, RssDetectTask
 from rss_core.manager import RssManager
 from rss_core.scheduler import refresh_all_feeds
 from rss_core.detector import RssDetector
+from subscription_history.constants import DOWNLOADED_STATES
 from clients.jackett import JackettClient
 from logger import log_audit
 from database import db
@@ -146,8 +147,11 @@ async def get_all_feed_items(
             subs = await db.all(Subscription, sub_stmt)
             sub_map = {s.tmdb_id: s for s in subs}
 
-            ep_stmt = select(SubscribedEpisode).where(SubscribedEpisode.tmdb_id.in_(tmdb_ids))
-            eps = await db.all(SubscribedEpisode, ep_stmt)
+            ep_stmt = select(SubscriptionEpisodeState).where(
+                SubscriptionEpisodeState.tmdb_id.in_(tmdb_ids),
+                SubscriptionEpisodeState.state.in_(DOWNLOADED_STATES),
+            )
+            eps = await db.all(SubscriptionEpisodeState, ep_stmt)
             for ep in eps:
                 collected_map.add((ep.tmdb_id, ep.season, ep.episode))
 
@@ -210,8 +214,11 @@ async def get_feed_items(feed_id: int, limit: int = 50, offset: int = 0):
             
             # 2. Check Collected Episodes
             # We query all episodes for these shows to keep logic simple (assuming not massive for single feed view)
-            ep_stmt = select(SubscribedEpisode).where(SubscribedEpisode.tmdb_id.in_(tmdb_ids))
-            eps = await db.all(SubscribedEpisode, ep_stmt)
+            ep_stmt = select(SubscriptionEpisodeState).where(
+                SubscriptionEpisodeState.tmdb_id.in_(tmdb_ids),
+                SubscriptionEpisodeState.state.in_(DOWNLOADED_STATES),
+            )
+            eps = await db.all(SubscriptionEpisodeState, ep_stmt)
             for ep in eps:
                 collected_map.add((ep.tmdb_id, ep.season, ep.episode))
 

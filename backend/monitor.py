@@ -710,6 +710,17 @@ class MonitorManager:
             deleted = await MetaCacheManager.clear_system_logs(30)
             if deleted > 0:
                 log_audit("维护", "自动清理", f"已自动清理 {deleted} 条 30 天前的系统日志。")
+            # 订阅历史事件保留策略
+            try:
+                from config_manager import ConfigManager
+                retention = int(ConfigManager.get_config().get("subscription_history_retention_days", 180) or 0)
+                if retention > 0:
+                    from subscription_history import SubscriptionHistoryService
+                    purged = await SubscriptionHistoryService.purge_old_events(retention)
+                    if purged > 0:
+                        log_audit("维护", "自动清理", f"已清理 {purged} 条超过 {retention} 天的订阅历史事件。")
+            except Exception as _e:
+                logger.warning(f"[Maintenance] 订阅历史清理失败: {_e}")
             return deleted
         except Exception as e:
             logger.error(f"[Maintenance] Log cleanup failed: {e}")

@@ -10,7 +10,7 @@ from sqlmodel import select, or_
 
 from models import (
     RssDetectTask, Subscription, SubscriptionTemplate,
-    FeedItem, DownloadHistory, SubscribedEpisode
+    FeedItem, DownloadHistory, SubscriptionEpisodeState
 )
 from database import db
 from rss_core.manager import RssManager, normalize_guid

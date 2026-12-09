@@ -191,6 +191,7 @@ class ConfigManager:
         "task_record_cleanup_enabled": True, # 任务中心记录定期清理开关
         "task_record_cleanup_time": "03:20", # 任务中心记录定期清理时间
         "task_record_retention_days": 30, # 任务执行记录保留天数
+        "subscription_history_retention_days": 180, # 订阅历史事件保留天数（0=永久保留）
         "discover_warmup_enabled": True, # 发现页缓存预热开关
         "discover_warmup_time": "04:00", # 发现页缓存预热时间
         "emby_index_sync_enabled": True, # Emby 库索引定时同步开关

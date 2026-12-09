@@ -4,8 +4,9 @@ from typing import List, Dict, Any, Optional, Tuple
 import json
 import asyncio
 
-from models import Subscription, SubscribedEpisode, Rule, DownloadHistory, SubscriptionTemplate
+from models import Subscription, SubscriptionEpisodeState, Rule, DownloadHistory, SubscriptionTemplate
 from rss_core.subscription_manager import SubscriptionManager, identity_condition
+from subscription_history.constants import DOWNLOADED_STATES
 from rss_core.manager import RssManager
 from search_service import run_subscription_fill
 from logger import log_audit
@@ -66,11 +67,12 @@ async def get_subscriptions(enabled_only: bool = False):
                 pushed = 0
             elif sub.media_type == "tv":
                 stmt = (
-                    select(SubscribedEpisode.season, SubscribedEpisode.episode)
+                    select(SubscriptionEpisodeState.season, SubscriptionEpisodeState.episode)
                     .where(
                         ident,
-                        SubscribedEpisode.media_type == "tv",
-                        SubscribedEpisode.season == sub.season,
+                        SubscriptionEpisodeState.media_type == "tv",
+                        SubscriptionEpisodeState.season == sub.season,
+                        SubscriptionEpisodeState.state.in_(DOWNLOADED_STATES),
                     )
                     .distinct()
                 )
@@ -79,10 +81,11 @@ async def get_subscriptions(enabled_only: bool = False):
             else:
                 # 电影: 只要有推送记录就算1
                 stmt = (
-                    select(SubscribedEpisode.id)
+                    select(SubscriptionEpisodeState.id)
                     .where(
                         ident,
-                        SubscribedEpisode.media_type == "movie",
+                        SubscriptionEpisodeState.media_type == "movie",
+                        SubscriptionEpisodeState.state.in_(DOWNLOADED_STATES),
                     )
                     .limit(1)
                 )
@@ -191,7 +194,7 @@ async def delete_subscription(sub_id: int):
             logger.warning(f"🗑️ 删除订阅失败: ID={sub_id} 不存在")
     return {"success": True}
 
-@router.get("/subscriptions/{sub_id}/episodes", response_model=List[SubscribedEpisode], summary="获取已下载集数历史")
+@router.get("/subscriptions/{sub_id}/episodes", response_model=List[SubscriptionEpisodeState], summary="获取已下载集数历史")
 async def get_subscribed_episodes(sub_id: int):
     """
     查询该订阅任务下已经成功推送下载的季度和集数列表。

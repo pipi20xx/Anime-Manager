@@ -12,6 +12,7 @@ import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
 import SubscriptionsTab from './subscription/SubscriptionsTab.vue'
 import FeedsTab from './subscription/FeedsTab.vue'
 import RulesTab from './subscription/RulesTab.vue'
+import SubscriptionHistoryTab from './subscription/SubscriptionHistoryTab.vue'
 
 defineOptions({ name: 'SubscriptionView' })
 
@@ -21,11 +22,13 @@ const activeTab = ref('subscriptions')
 const subscriptionsTabRef = ref<InstanceType<typeof SubscriptionsTab> | null>(null)
 const feedsTabRef = ref<InstanceType<typeof FeedsTab> | null>(null)
 const rulesTabRef = ref<InstanceType<typeof RulesTab> | null>(null)
+const historyTabRef = ref<InstanceType<typeof SubscriptionHistoryTab> | null>(null)
 
 function refreshCurrentTab() {
   if (activeTab.value === 'subscriptions') subscriptionsTabRef.value?.fetchSubscriptions()
   else if (activeTab.value === 'feeds') feedsTabRef.value?.fetchFeeds()
   else if (activeTab.value === 'rules') rulesTabRef.value?.fetchRules()
+  else if (activeTab.value === 'history') historyTabRef.value?.fetchHistory()
 }
 
 // 注册动态顶栏 Tab
@@ -35,6 +38,7 @@ registerHeaderTab({
     { title: '追剧订阅', tab: 'subscriptions' },
     { title: '订阅源', tab: 'feeds' },
     { title: '下载规则', tab: 'rules' },
+    { title: '订阅历史', tab: 'history' },
   ],
   modelValue: activeTab,
 })
@@ -51,6 +55,9 @@ registerHeaderTab({
       </v-window-item>
       <v-window-item value="rules">
         <RulesTab ref="rulesTabRef" />
+      </v-window-item>
+      <v-window-item value="history">
+        <SubscriptionHistoryTab ref="historyTabRef" />
       </v-window-item>
     </v-window>
   </v-container>

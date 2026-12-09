@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import List, Dict, Tuple, Any
 from sqlmodel import select, delete
 from database import db
-from models import Feed, FeedItem, Rule, DownloadHistory, Blacklist, SubscribedEpisode
+from models import Feed, FeedItem, Rule, DownloadHistory, Blacklist, SubscriptionEpisodeState
 from rss_core.manager import RssManager
 from rss_core.subscription_manager import SubscriptionManager
 from rss_core.subscription_matcher import SubscriptionMatcher
@@ -432,8 +432,8 @@ async def check_stalled_downloads():
                     await log_task(task_id, f"💀 发现死种: {name} (已运行 {elapsed_minutes:.0f}m, 进度 {progress*100:.0f}%)")
                     
                     async with db.session_scope() as session:
-                        stmt_sub_find = select(SubscribedEpisode).where(SubscribedEpisode.info_hash == hash_str)
-                        sub_item = await db.first(SubscribedEpisode, stmt_sub_find)
+                        stmt_sub_find = select(SubscriptionEpisodeState).where(SubscriptionEpisodeState.info_hash == hash_str)
+                        sub_item = await db.first(SubscriptionEpisodeState, stmt_sub_find)
                         
                         final_guid = None
                         final_title = sub_item.title if sub_item else name
@@ -446,7 +446,7 @@ async def check_stalled_downloads():
                         )
                         await db.save(bl_entry, audit=False)
                         
-                        await session.execute(delete(SubscribedEpisode).where(SubscribedEpisode.info_hash == hash_str))
+                        await session.execute(delete(SubscriptionEpisodeState).where(SubscriptionEpisodeState.info_hash == hash_str))
                         
                         logger.debug(f"已将死种 '{final_title}' 移至黑名单并重置订阅状态 (Hash: {hash_str})")
                         await log_task(task_id, f"🚫 加入黑名单: {final_title} (Hash: {hash_str[:8]}...)")

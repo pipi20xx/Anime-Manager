@@ -2,21 +2,23 @@ import logging
 from typing import List, Optional, Tuple, Dict, Any
 from datetime import datetime
 from sqlmodel import select, delete, and_, or_
-from models import Subscription, SubscribedEpisode, DownloadHistory
+
+from models import Subscription, SubscriptionEpisodeState, DownloadHistory
 from database import db
 from rss_core.field_match import match_field, FIELD_MATCH_STRATEGY
+from subscription_history import state_repo
+from subscription_history.constants import (
+    STATE_DOWNLOADED,
+    STATE_NOTIFIED,
+    is_downloaded_state,
+)
 
 logger = logging.getLogger("SubscriptionManager")
 
 
 def _identity_condition(tmdb_id=None, bgm_id=None):
     """订阅身份键条件：tmdb_id 与 bgm_id 任一命中即算同一身份。"""
-    conds = []
-    if tmdb_id:
-        conds.append(SubscribedEpisode.tmdb_id == str(tmdb_id))
-    if bgm_id:
-        conds.append(SubscribedEpisode.bgm_id == str(bgm_id))
-    return or_(*conds) if conds else None
+    return state_repo.identity_condition(tmdb_id, bgm_id)
 
 
 def identity_condition(tmdb_id=None, bgm_id=None):
@@ -45,7 +47,7 @@ class SubscriptionManager:
                     saved = await db.save(db_sub)
                     await SubscriptionManager._sync_to_calendar(saved)
                     return saved
-            
+
             sub_data.id = None
             sub_data.last_check = datetime.now()
             sub_data.created_at = datetime.now()
@@ -75,7 +77,7 @@ class SubscriptionManager:
         try:
             from models import CalendarSubject
             from recognition.data_provider.tmdb.client import TMDBProvider
-            
+
             async with db.session_scope():
                 # 检查是否已在追踪
                 stmt = select(CalendarSubject).where(
@@ -84,17 +86,15 @@ class SubscriptionManager:
                 )
                 exists = await db.first(CalendarSubject, stmt)
                 if exists:
-                    # 如果已存在，仅同步可能的标题更改
                     if exists.title != sub.title:
                         exists.title = sub.title
                         await db.save(exists)
                     return
 
-                # 不存在则抓取并新建
                 tmdb = TMDBProvider()
                 eps = await tmdb.get_season_episodes(sub.tmdb_id, sub.season)
                 episodes = eps.get("episodes") if eps else None
-                
+
                 new_cal = CalendarSubject(
                     tmdb_id=sub.tmdb_id,
                     media_type=sub.media_type,
@@ -109,166 +109,84 @@ class SubscriptionManager:
         except Exception as e:
             logger.error(f"同步订阅至日历失败: {e}")
 
+    # ---------------- 状态台账（去重） ----------------
     @staticmethod
     async def is_episode_downloaded(tmdb_id: str, media_type: str, season: int, episode: int, bgm_id=None) -> bool:
-        async with db.session_scope():
-            ident = _identity_condition(tmdb_id, bgm_id)
-            if ident is None:
-                return False
-            stmt = select(SubscribedEpisode).where(
-                and_(
-                    ident,
-                    SubscribedEpisode.media_type == media_type,
-                    SubscribedEpisode.season == season,
-                    SubscribedEpisode.episode == episode
-                )
-            )
-            return await db.first(SubscribedEpisode, stmt) is not None
+        return await state_repo.is_downloaded(tmdb_id, media_type, season, episode, bgm_id=bgm_id)
 
     @staticmethod
-    async def get_episode_record(tmdb_id: str, media_type: str, season: int, episode: int, bgm_id=None) -> Optional[SubscribedEpisode]:
-        """获取具体的集数下载记录 (包含分数等信息)；tmdb/bgm 身份任一命中即可。"""
-        async with db.session_scope():
-            ident = _identity_condition(tmdb_id, bgm_id)
-            if ident is None:
-                return None
-            stmt = select(SubscribedEpisode).where(
-                and_(
-                    ident,
-                    SubscribedEpisode.media_type == media_type,
-                    SubscribedEpisode.season == season,
-                    SubscribedEpisode.episode == episode
-                )
-            )
-            return await db.first(SubscribedEpisode, stmt)
+    async def get_episode_record(tmdb_id: str, media_type: str, season: int, episode: int, bgm_id=None) -> Optional[SubscriptionEpisodeState]:
+        """获取已下载的集记录 (包含分数等)；tmdb/bgm 身份任一命中即可。"""
+        rec = await state_repo.get_state(tmdb_id, media_type, season, episode, bgm_id=bgm_id)
+        if rec is not None and is_downloaded_state(rec.state):
+            return rec
+        return None
 
     @staticmethod
-    async def add_subscribed_episode(tmdb_id: str, media_type: str, season: int, episode: int, 
+    async def add_subscribed_episode(tmdb_id: str, media_type: str, season: int, episode: int,
                                      title: Optional[str] = None, info_hash: Optional[str] = None,
                                      quality_score: int = 0, profile_id: Optional[int] = None,
-                                     bgm_id=None):
-        async with db.session_scope():
-            ident = _identity_condition(tmdb_id, bgm_id)
-            # 查找现有记录（tmdb/bgm 任一命中）
-            stmt = select(SubscribedEpisode).where(
-                and_(
-                    ident,
-                    SubscribedEpisode.media_type == media_type,
-                    SubscribedEpisode.season == season,
-                    SubscribedEpisode.episode == episode
-                )
-            ) if ident is not None else None
-            existing_ep = await db.first(SubscribedEpisode, stmt) if stmt is not None else None
-            
-            if existing_ep:
-                # 更新模式 (洗版)
-                existing_ep.title = title
-                existing_ep.info_hash = info_hash
-                existing_ep.download_at = datetime.now()
-                existing_ep.quality_score = quality_score
-                if bgm_id and not existing_ep.bgm_id:
-                    existing_ep.bgm_id = str(bgm_id)
-                await db.save(existing_ep, audit=False)
-            else:
-                # 插入模式
-                ep = SubscribedEpisode(
-                    tmdb_id=str(tmdb_id) if tmdb_id else "",
-                    bgm_id=str(bgm_id) if bgm_id else None,
-                    media_type=media_type,
-                    season=season,
-                    episode=episode,
-                    title=title,
-                    info_hash=info_hash, 
-                    download_at=datetime.now(),
-                    quality_score=quality_score
-                )
-                await db.save(ep, audit=False)
+                                     bgm_id=None, state: str = STATE_DOWNLOADED):
+        """兼容入口：写入/更新一条订阅集状态（默认视为已下载）。"""
+        return await state_repo.upsert_state(
+            tmdb_id, media_type, season, episode,
+            bgm_id=bgm_id, state=state, info_hash=info_hash,
+            quality_score=quality_score, quality_profile_id=profile_id, title=title,
+        )
+
+    @staticmethod
+    async def mark_episode_notified(tmdb_id: str, media_type: str, season: int, episode: int, bgm_id=None):
+        """标记「已发播出提醒」。不会把已下载状态降级。"""
+        return await state_repo.upsert_state(
+            tmdb_id, media_type, season, episode,
+            bgm_id=bgm_id, state=STATE_NOTIFIED,
+        )
 
     @staticmethod
     async def delete_subscribed_episode(tmdb_id: str, media_type: str, season: int, episode: int):
         async with db.session_scope():
-            stmt = select(SubscribedEpisode).where(
+            stmt = select(SubscriptionEpisodeState).where(
                 and_(
-                    SubscribedEpisode.tmdb_id == str(tmdb_id),
-                    SubscribedEpisode.media_type == media_type,
-                    SubscribedEpisode.season == season,
-                    SubscribedEpisode.episode == episode
+                    SubscriptionEpisodeState.tmdb_id == str(tmdb_id),
+                    SubscriptionEpisodeState.media_type == media_type,
+                    SubscriptionEpisodeState.season == season,
+                    SubscriptionEpisodeState.episode == episode
                 )
             )
-            ep = await db.first(SubscribedEpisode, stmt)
+            ep = await db.first(SubscriptionEpisodeState, stmt)
             if ep:
                 await db.delete(ep)
 
     @staticmethod
-    async def get_downloaded_episodes(tmdb_id: str, media_type: str, bgm_id=None) -> List[SubscribedEpisode]:
-        async with db.session_scope():
-            ident = _identity_condition(tmdb_id, bgm_id)
-            if ident is None:
-                return []
-            stmt = select(SubscribedEpisode).where(
-                and_(
-                    ident,
-                    SubscribedEpisode.media_type == media_type
-                )
-            )
-            return await db.all(SubscribedEpisode, stmt)
+    async def get_downloaded_episodes(tmdb_id: str, media_type: str, bgm_id=None) -> List[SubscriptionEpisodeState]:
+        return await state_repo.list_states(tmdb_id, media_type, bgm_id=bgm_id, only_downloaded=True)
 
     @staticmethod
     async def clear_downloaded_episodes(tmdb_id: str, media_type: str, title: Optional[str] = None, bgm_id=None):
-        """
-        彻底清空特定作品的所有历史记录。
-        仅清理 SubscribedEpisode (订阅逻辑)，不再触碰 DownloadHistory (全局/规则历史)。
-        """
-        async with db.session_scope() as session:
-            ident = _identity_condition(tmdb_id, bgm_id)
-            if ident is None:
-                return
-            # 1. 清理集数追踪
-            await session.execute(delete(SubscribedEpisode).where(
-                and_(
-                    ident,
-                    SubscribedEpisode.media_type == media_type
-                )
-            ))
-            
-            # 2. [已解耦] 不再清理 DownloadHistory
-            # if title:
-            #    await session.execute(delete(DownloadHistory).where(
-            #        DownloadHistory.title.like(f"%{title}%")
-            #    ))
-            await session.commit()
+        """清空某作品的「集状态」（去重），事件历史保留。"""
+        await state_repo.delete_states(tmdb_id, media_type, bgm_id=bgm_id)
 
     @staticmethod
     async def check_and_complete_subscription(sub_id: int):
-        """
-        检查订阅是否已达到结束集数，如果是则自动将其设为禁用状态。
-        """
+        """检查订阅是否已达到结束集数，如果是则自动将其设为禁用状态。"""
         async with db.session_scope():
             sub = await db.get(Subscription, sub_id)
             if not sub or not sub.enabled or sub.media_type != "tv" or sub.end_episode <= 0:
                 return False
 
-            # 查询已下载的所有集数（tmdb 或 bgm 身份任一命中）
-            ident = _identity_condition(sub.tmdb_id, getattr(sub, "bangumi_id", None))
-            if ident is None:
-                return False
-            stmt = select(SubscribedEpisode).where(
-                and_(
-                    ident,
-                    SubscribedEpisode.media_type == sub.media_type,
-                    SubscribedEpisode.season == sub.season
-                )
+            rows = await state_repo.list_states(
+                sub.tmdb_id, sub.media_type, bgm_id=getattr(sub, "bangumi_id", None), only_downloaded=True
             )
-            downloaded = await db.all(SubscribedEpisode, stmt)
-            downloaded_eps = {ep.episode for ep in downloaded}
+            downloaded_eps = {
+                ep.episode for ep in rows
+                if ep.season == sub.season or sub.season == 0
+            }
 
-            # 判定标准：检查从 start_episode 到 end_episode 的每一集是否都已经在已下载列表中
-            # 只有全量覆盖了订阅范围，才自动结束
             required_eps = set(range(sub.start_episode, sub.end_episode + 1))
-            
             if required_eps.issubset(downloaded_eps):
                 sub.enabled = False
                 await db.save(sub)
+                from logger import log_audit
                 logger.info(f"✅ 订阅《{sub.title}》已完成全部集数 (E{sub.start_episode}-E{sub.end_episode})，自动设为已完成状态。")
                 log_audit("订阅", "自动完成", f"订阅 '{sub.title}' 已下载完整范围 {sub.start_episode}-{sub.end_episode}，自动关闭")
                 return True
@@ -292,7 +210,7 @@ class SubscriptionManager:
                     break
             if not matched_any_group:
                 return False, f"未包含指定关键字组: {sub.include_keywords}"
-        
+
         if sub.exclude_keywords:
             exclude_terms = []
             for group in sub.exclude_keywords.split('|'):
@@ -300,7 +218,7 @@ class SubscriptionManager:
             for term in exclude_terms:
                 if term in title_lower:
                     return False, f"包含排除关键字: {term}"
-        
+
         field_map = {
             "filter_res": "resolution", "filter_team": "team", "filter_source": "source",
             "filter_codec": "video_encode", "filter_audio": "audio_encode", "filter_sub": "subtitle",
@@ -311,7 +229,6 @@ class SubscriptionManager:
             required_val = getattr(sub, sub_field, None)
             if required_val and required_val.strip():
                 actual_val = final.get(rec_field)
-                # 统一走 field_match 的宽容匹配 (复合值/别名/声道后缀)
                 if not match_field(required_val, actual_val, FIELD_MATCH_STRATEGY[rec_field]):
                     return False, f"字段 {rec_field} 不匹配 (期待: {required_val}, 实际: {actual_val})"
 

@@ -43,7 +43,7 @@ async def get_calendar_full():
     获取带订阅状态的每日放送表。
     """
     from database import db
-    from models import Subscription, SubscribedEpisode
+    from models import Subscription, SubscriptionEpisodeState
     from sqlmodel import select
     from sqlalchemy import func
 
@@ -60,7 +60,7 @@ async def get_calendar_full():
 
         # 3. 获取下载进度
         # 我们按 tmdb_id 聚合已下载的剧集数量
-        ep_stmt = select(SubscribedEpisode.tmdb_id, func.count(SubscribedEpisode.id).label("count")).group_by(SubscribedEpisode.tmdb_id)
+        ep_stmt = select(SubscriptionEpisodeState.tmdb_id, func.count(SubscriptionEpisodeState.id).label("count")).group_by(SubscriptionEpisodeState.tmdb_id)
         ep_results = await db.execute(ep_stmt)
         ep_count_map = {row[0]: row[1] for row in ep_results.all()}
 
