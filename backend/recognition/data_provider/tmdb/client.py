@@ -6,6 +6,9 @@ from config_manager import ConfigManager
 from metadata.meta_cache import MetaCacheManager
 from recognition_engine.tmdb_matcher.logic import TMDBMatcher, _jp_to_romaji
 from logger import log_audit
+from ..cache_engine import get_namespace, UpstreamError
+
+_TMDB_CACHE = get_namespace("tmdb")
 
 class TMDBProvider:
     """
@@ -90,16 +93,21 @@ class TMDBProvider:
                 debug_url = str(debug_request.url).replace(self.api_key, "****") if self.api_key else debug_request.url
                 _log(f"┃   [DEBUG] 实际请求URL: {debug_url} (解码关键词: '{params.get('query', '')}')")
                 resp = await client.get(full_url, params=params)
-                if resp.status_code == 200: return resp.json(), True
-                
+                if resp.status_code == 200:
+                    return resp.json(), True
+
                 error_msg = f"┃   ❌ TMDB HTTP {resp.status_code}"
                 try:
                     err_json = resp.json()
                     if "status_message" in err_json:
                         error_msg += f" - {err_json['status_message']}"
-                except: pass
-                
+                except Exception:
+                    pass
+
                 _log(error_msg)
+                # 5xx / 429 视为网络级失败（触发熔断降级）；其余非 200（404 等）为"成功但无数据"
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    return None, False
                 return None, True
             except Exception as e: 
                 _log(f"┃   ❌ TMDB Network Error: {e} (Proxy: {self.proxy or 'None'})")
@@ -130,163 +138,152 @@ class TMDBProvider:
         """
         通用发现接口 (支持自定义过滤)
         聚合模式：一次请求并行拉取 3 页 TMDB 数据 (60条)，提高浏览密度。
+        统一走 cache_engine：24h/6h 新鲜 + 陈旧降级 + 熔断退避 + 后台刷新。
         """
-        # 前端请求的页码
         page = int(params.get("page", 1))
-        
-        # 聚合因子: 1个前端页 = 3个 TMDB 页 (20 * 3 = 60 items)
         AGGREGATION_FACTOR = 3
-        
-        # 生成缓存 Key (基于参数哈希 + 聚合因子)
-        # 注意：这里必须把原始 page 放入 key，否则翻页会失效
+
         params_copy = params.copy()
         params_copy["page"] = page
         params_copy["aggregation"] = AGGREGATION_FACTOR
-        
         param_key = sorted([(k, str(v)) for k, v in params_copy.items()])
         cache_key = f"tmdb:discover:{media_type}:{hash(tuple(param_key))}"
-        
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
-
-        # 计算实际需要请求的 TMDB 页码范围
-        start_tmdb_page = (page - 1) * AGGREGATION_FACTOR + 1
-        
-        tasks = []
-        for i in range(AGGREGATION_FACTOR):
-            p = params.copy()
-            p["page"] = start_tmdb_page + i
-            tasks.append(self._fetch(f"/discover/{media_type}", p, logs=logs))
-            
-        responses = await asyncio.gather(*tasks)
-        
-        all_results = []
-        max_tmdb_pages = 0
-        total_results = 0
-        
-        for data, _ in responses:
-            if not data: continue
-            
-            # 归一化并添加到总列表
-            for i in data.get("results", []):
-                norm = TMDBMatcher.normalize(i, media_type_hint=media_type)
-                norm["poster_path"] = self._proxy_img(norm["poster_path"])
-                norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
-                all_results.append(norm)
-            
-            # 更新统计信息 (取最大的那个响应的 total_pages)
-            max_tmdb_pages = max(max_tmdb_pages, data.get("total_pages", 0))
-            total_results = max(total_results, data.get("total_results", 0))
-            
-        # 重新计算前端的总页数
-        import math
-        frontend_total_pages = math.ceil(max_tmdb_pages / AGGREGATION_FACTOR)
-        
-        resp_data = {
-            "results": all_results, 
-            "total_pages": frontend_total_pages,
-            "total_results": total_results
-        }
-        # 写入缓存 (第一页24小时, 其他页面6小时)
         cache_hours = 24 if page == 1 else 6
-        await MetaCacheManager.set_discover_cache(cache_key, resp_data, expire_hours=cache_hours)
-        return resp_data
+
+        async def _load() -> Optional[Dict]:
+            start_tmdb_page = (page - 1) * AGGREGATION_FACTOR + 1
+            tasks = []
+            for i in range(AGGREGATION_FACTOR):
+                p = params.copy()
+                p["page"] = start_tmdb_page + i
+                tasks.append(self._fetch(f"/discover/{media_type}", p, logs=logs))
+            responses = await asyncio.gather(*tasks)
+            # 三页全部网络失败 → 视为上游故障（触发降级/熔断）；否则按可用页组装
+            if not any(succ for _, succ in responses):
+                raise UpstreamError(reason="discover all pages failed")
+
+            all_results = []
+            max_tmdb_pages = 0
+            total_results = 0
+            for data, _ in responses:
+                if not data:
+                    continue
+                for i in data.get("results", []):
+                    norm = TMDBMatcher.normalize(i, media_type_hint=media_type)
+                    norm["poster_path"] = self._proxy_img(norm["poster_path"])
+                    norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
+                    all_results.append(norm)
+                max_tmdb_pages = max(max_tmdb_pages, data.get("total_pages", 0))
+                total_results = max(total_results, data.get("total_results", 0))
+
+            import math
+            frontend_total_pages = math.ceil(max_tmdb_pages / AGGREGATION_FACTOR)
+            return {"results": all_results, "total_pages": frontend_total_pages, "total_results": total_results}
+
+        res = await _TMDB_CACHE.fetch(
+            key=cache_key, loader=_load, ttl_hours=cache_hours, tag="tmdb:discover", logs=logs,
+        )
+        return res if res is not None else {"results": [], "total_pages": 0, "total_results": 0}
 
     async def get_trending(self) -> Dict:
         cache_key = "tmdb:trending:v4"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
 
-        m_task = self._fetch("/discover/movie", {"with_genres": "16", "sort_by": "popularity.desc"})
-        t_task = self._fetch("/discover/tv", {"with_genres": "16", "sort_by": "popularity.desc"})
-        
-        (m_data, _), (t_data, _) = await asyncio.gather(m_task, t_task)
-        
-        results = []
-        movies = (m_data or {}).get("results", [])
-        tvs = (t_data or {}).get("results", [])
-        
-        for i in range(max(len(movies), len(tvs))):
-            if i < len(movies): 
-                norm = TMDBMatcher.normalize(movies[i], "movie")
-                norm["poster_path"] = self._proxy_img(norm["poster_path"])
-                norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
-                results.append(norm)
-            if i < len(tvs): 
-                norm = TMDBMatcher.normalize(tvs[i], "tv")
-                norm["poster_path"] = self._proxy_img(norm["poster_path"])
-                norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
-                results.append(norm)
-            
-        resp_data = {"results": results[:20]}
-        await MetaCacheManager.set_discover_cache(cache_key, resp_data, expire_hours=12)
-        return resp_data
+        async def _load() -> Optional[Dict]:
+            m_task = self._fetch("/discover/movie", {"with_genres": "16", "sort_by": "popularity.desc"})
+            t_task = self._fetch("/discover/tv", {"with_genres": "16", "sort_by": "popularity.desc"})
+            (m_data, m_ok), (t_data, t_ok) = await asyncio.gather(m_task, t_task)
+            if not m_ok and not t_ok:
+                raise UpstreamError(reason="trending failed")
+
+            results = []
+            movies = (m_data or {}).get("results", [])
+            tvs = (t_data or {}).get("results", [])
+            for i in range(max(len(movies), len(tvs))):
+                if i < len(movies):
+                    norm = TMDBMatcher.normalize(movies[i], "movie")
+                    norm["poster_path"] = self._proxy_img(norm["poster_path"])
+                    norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
+                    results.append(norm)
+                if i < len(tvs):
+                    norm = TMDBMatcher.normalize(tvs[i], "tv")
+                    norm["poster_path"] = self._proxy_img(norm["poster_path"])
+                    norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
+                    results.append(norm)
+            return {"results": results[:20]}
+
+        res = await _TMDB_CACHE.fetch(key=cache_key, loader=_load, ttl_hours=12, tag="tmdb:trending")
+        return res if res is not None else {"results": []}
 
     async def get_popular(self, media_type: str) -> Dict:
         cache_key = f"tmdb:popular:v4:{media_type}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
-        
-        data, _ = await self._fetch(f"/discover/{media_type}", {"with_genres": "16", "sort_by": "popularity.desc"})
-        results = []
-        for i in (data or {}).get("results", []):
-            norm = TMDBMatcher.normalize(i, media_type_hint=media_type)
-            norm["poster_path"] = self._proxy_img(norm["poster_path"])
-            norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
-            results.append(norm)
-        
-        resp_data = {"results": results}
-        await MetaCacheManager.set_discover_cache(cache_key, resp_data, expire_hours=24)
-        return resp_data
+
+        async def _load() -> Optional[Dict]:
+            data, success = await self._fetch(f"/discover/{media_type}", {"with_genres": "16", "sort_by": "popularity.desc"})
+            if not success:
+                raise UpstreamError(reason="popular failed")
+            results = []
+            for i in (data or {}).get("results", []):
+                norm = TMDBMatcher.normalize(i, media_type_hint=media_type)
+                norm["poster_path"] = self._proxy_img(norm["poster_path"])
+                norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
+                results.append(norm)
+            return {"results": results}
+
+        res = await _TMDB_CACHE.fetch(key=cache_key, loader=_load, ttl_hours=24, tag="tmdb:popular")
+        return res if res is not None else {"results": []}
 
     async def get_subject_details(self, tmdb_id: str, media_type: str, logs: Any = None) -> Optional[Dict]:
         cache_key = f"tmdb:detail:v6:{media_type}:{tmdb_id}"
-        if self.cache_enabled:
-            cached = await MetaCacheManager.get_discover_cache(cache_key)
-            if cached: return cached
 
-        data, _ = await self._fetch(f"/{media_type}/{tmdb_id}", {"append_to_response": self.append_to_response, "include_image_language": self.include_image_language}, logs=logs)
-        if not data: return None
-        
-        cast_list = []
-        for c in data.get("credits", {}).get("cast", [])[:15]:
-            cast_list.append({
-                "id": c.get("id"),
-                "character": c.get("character"),
-                "actor": c.get("name"),
-                "image": self._proxy_img(c.get("profile_path"), "w185")
-            })
-        
-        external_ids = data.get("external_ids", {})
-        imdb_id = external_ids.get("imdb_id") or data.get("imdb_id")
-        
-        # 处理剧照/海报图片列表，代理路径
-        backdrops = []
-        for bd in (data.get("images") or {}).get("backdrops", [])[:20]:
-            backdrops.append({
-                "file_path": self._proxy_img(bd.get("file_path"), "w1280"),
-                "width": bd.get("width"),
-                "height": bd.get("height"),
-                "vote_average": bd.get("vote_average"),
-                "vote_count": bd.get("vote_count"),
-                "iso_639_1": bd.get("iso_639_1"),
-            })
+        async def _load() -> Optional[Dict]:
+            data, success = await self._fetch(
+                f"/{media_type}/{tmdb_id}",
+                {"append_to_response": self.append_to_response, "include_image_language": self.include_image_language},
+                logs=logs,
+            )
+            if not success:
+                raise UpstreamError(reason="detail failed")
+            if not data:
+                return None
 
-        norm = TMDBMatcher.normalize(data, media_type_hint=media_type)
-        norm["poster_path"] = self._proxy_img(norm["poster_path"], "w780")
-        norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
-        norm["genres"] = [g.get("name") for g in data.get("genres", [])]
-        norm["tagline"] = data.get("tagline")
-        norm["cast"] = cast_list
-        norm["backdrops"] = backdrops
-        if imdb_id:
-            norm["imdb_id"] = imdb_id
-        
-        result = {**data, **norm}
-        
-        if self.cache_enabled:
-            await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=self.cache_detail_hours)
-        return result
+            cast_list = []
+            for c in data.get("credits", {}).get("cast", [])[:15]:
+                cast_list.append({
+                    "id": c.get("id"),
+                    "character": c.get("character"),
+                    "actor": c.get("name"),
+                    "image": self._proxy_img(c.get("profile_path"), "w185")
+                })
+
+            external_ids = data.get("external_ids", {})
+            imdb_id = external_ids.get("imdb_id") or data.get("imdb_id")
+
+            backdrops = []
+            for bd in (data.get("images") or {}).get("backdrops", [])[:20]:
+                backdrops.append({
+                    "file_path": self._proxy_img(bd.get("file_path"), "w1280"),
+                    "width": bd.get("width"),
+                    "height": bd.get("height"),
+                    "vote_average": bd.get("vote_average"),
+                    "vote_count": bd.get("vote_count"),
+                    "iso_639_1": bd.get("iso_639_1"),
+                })
+
+            norm = TMDBMatcher.normalize(data, media_type_hint=media_type)
+            norm["poster_path"] = self._proxy_img(norm["poster_path"], "w780")
+            norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
+            norm["genres"] = [g.get("name") for g in data.get("genres", [])]
+            norm["tagline"] = data.get("tagline")
+            norm["cast"] = cast_list
+            norm["backdrops"] = backdrops
+            if imdb_id:
+                norm["imdb_id"] = imdb_id
+            return {**data, **norm}
+
+        return await _TMDB_CACHE.fetch(
+            key=cache_key, loader=_load, ttl_hours=self.cache_detail_hours,
+            tag=f"tmdb:detail:{tmdb_id}", logs=logs, bypass=not self.cache_enabled,
+        )
 
     async def get_details(self, tmdb_id: str, media_type: str, logs: Any = None) -> Optional[Dict]:
         return await self.get_subject_details(tmdb_id, media_type, logs=logs)
@@ -296,144 +293,148 @@ class TMDBProvider:
         获取指定季度的详细信息和剧集列表
         """
         cache_key = f"tmdb:season:v2:{tmdb_id}:{season_number}"
-        if self.cache_enabled:
-            cached = await MetaCacheManager.get_discover_cache(cache_key)
-            if cached: return cached
 
-        endpoint = f"/tv/{tmdb_id}/season/{season_number}"
-        data, _ = await self._fetch(endpoint, logs=logs)
-        if not data or "episodes" not in data:
-            return {"season_info": None, "episodes": []}
-        
-        episodes = []
-        for ep in data["episodes"]:
-            episodes.append({
-                "episode": ep.get("episode_number"),
-                "name": ep.get("name"),
-                "overview": ep.get("overview"),
-                "air_date": ep.get("air_date"),
-                "still_path": self._proxy_img(ep.get("still_path"), "w300"),
-                "vote_average": ep.get("vote_average"),
-                "vote_count": ep.get("vote_count"),
-                "runtime": ep.get("runtime"),
-                "episode_type": ep.get("episode_type")
-            })
-        
-        season_info = {
-            "name": data.get("name"),
-            "overview": data.get("overview"),
-            "air_date": data.get("air_date"),
-            "poster_path": self._proxy_img(data.get("poster_path"), "w500"),
-            "season_number": data.get("season_number"),
-            "vote_average": data.get("vote_average")
-        }
-        
-        result = {"season_info": season_info, "episodes": episodes}
-        if self.cache_enabled:
-            await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=self.cache_season_hours)
-        return result
+        async def _load() -> Optional[Dict]:
+            endpoint = f"/tv/{tmdb_id}/season/{season_number}"
+            data, success = await self._fetch(endpoint, logs=logs)
+            if not success:
+                raise UpstreamError(reason="season failed")
+            if not data or "episodes" not in data:
+                return None
+
+            episodes = []
+            for ep in data["episodes"]:
+                episodes.append({
+                    "episode": ep.get("episode_number"),
+                    "name": ep.get("name"),
+                    "overview": ep.get("overview"),
+                    "air_date": ep.get("air_date"),
+                    "still_path": self._proxy_img(ep.get("still_path"), "w300"),
+                    "vote_average": ep.get("vote_average"),
+                    "vote_count": ep.get("vote_count"),
+                    "runtime": ep.get("runtime"),
+                    "episode_type": ep.get("episode_type")
+                })
+
+            season_info = {
+                "name": data.get("name"),
+                "overview": data.get("overview"),
+                "air_date": data.get("air_date"),
+                "poster_path": self._proxy_img(data.get("poster_path"), "w500"),
+                "season_number": data.get("season_number"),
+                "vote_average": data.get("vote_average")
+            }
+            return {"season_info": season_info, "episodes": episodes}
+
+        res = await _TMDB_CACHE.fetch(
+            key=cache_key, loader=_load, ttl_hours=self.cache_season_hours,
+            tag=f"tmdb:season:{tmdb_id}:{season_number}", logs=logs, bypass=not self.cache_enabled,
+        )
+        return res if res is not None else {"season_info": None, "episodes": []}
 
     async def get_recommendations(self, tmdb_id: str, media_type: str, logs: Any = None) -> List[Dict]:
         """
         获取推荐内容
         """
         cache_key = f"tmdb:recommendations:{media_type}:{tmdb_id}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
 
-        endpoint_type = "tv" if media_type in ["tv", "series", "剧集"] else "movie"
-        data, success = await self._fetch(f"/{endpoint_type}/{tmdb_id}/recommendations", logs=logs)
-        
-        if not success or not data:
-            return []
-        
-        results = data.get("results", [])[:10]
-        
-        formatted = []
-        for item in results:
-            item_media_type = item.get("media_type") or endpoint_type
-            normalized = TMDBMatcher.normalize(item, media_type_hint=item_media_type)
-            if normalized:
-                normalized["poster_path"] = self._proxy_img(normalized.get("poster_path"))
-                normalized["backdrop_path"] = self._proxy_img(normalized.get("backdrop_path"), "w1280")
-                formatted.append(normalized)
-        
-        await MetaCacheManager.set_discover_cache(cache_key, formatted, expire_hours=24)
-        return formatted
+        async def _load() -> Optional[List[Dict]]:
+            endpoint_type = "tv" if media_type in ["tv", "series", "剧集"] else "movie"
+            data, success = await self._fetch(f"/{endpoint_type}/{tmdb_id}/recommendations", logs=logs)
+            if not success:
+                raise UpstreamError(reason="recommendations failed")
+            if not data:
+                return None
+
+            results = data.get("results", [])[:10]
+            formatted = []
+            for item in results:
+                item_media_type = item.get("media_type") or endpoint_type
+                normalized = TMDBMatcher.normalize(item, media_type_hint=item_media_type)
+                if normalized:
+                    normalized["poster_path"] = self._proxy_img(normalized.get("poster_path"))
+                    normalized["backdrop_path"] = self._proxy_img(normalized.get("backdrop_path"), "w1280")
+                    formatted.append(normalized)
+            return formatted
+
+        res = await _TMDB_CACHE.fetch(key=cache_key, loader=_load, ttl_hours=24, tag=f"tmdb:rec:{tmdb_id}", logs=logs)
+        return res if res is not None else []
 
     async def search(self, query: str, year: Optional[str], media_type: str, logs: Any = None, lang: str = None, use_cache: bool = True) -> Tuple[List[Dict], bool]:
         """
         TMDB 搜索接口
-        
+
         Returns:
             Tuple[List[Dict], bool]: (results, success)
             - results: 搜索结果列表
             - success: True 表示请求成功，False 表示网络错误
+        统一走 cache_engine：新鲜命中 + 陈旧降级 + 熔断退避 + 后台刷新。
         """
         lang = lang or self.search_language
         cache_key = f"tmdb:search:{media_type}:{lang}:{query}:{year or ''}"
-        if use_cache and self.cache_enabled:
-            cached = await MetaCacheManager.get_discover_cache(cache_key)
-            if cached:
-                # [DEBUG] 记录缓存命中
-                if hasattr(logs, "log"): logs.log(f"┃   [DEBUG] TMDB缓存命中: query='{query}'")
-                return cached, True
 
-        params = {"query": query, "include_adult": "true", "language": lang}
-        
-        if year and media_type == "movie":
-            params["year"] = year
-        
-        data, success = await self._fetch(f"/search/{media_type}", params, logs=logs)
-        if logs and data:
-            result_count = len(data.get("results", []))
-            if hasattr(logs, "log"): logs.log(f"┃   [DEBUG] 搜索返回 {result_count} 个结果")
-        if not success:
+        async def _load() -> Optional[List[Dict]]:
+            params = {"query": query, "include_adult": "true", "language": lang}
+            if year and media_type == "movie":
+                params["year"] = year
+
+            data, success = await self._fetch(f"/search/{media_type}", params, logs=logs)
+            if not success:
+                raise UpstreamError(reason="search failed")
+            if logs and data:
+                result_count = len(data.get("results", []))
+                if hasattr(logs, "log"): logs.log(f"┃   [DEBUG] 搜索返回 {result_count} 个结果")
+
+            results = (data or {}).get("results", [])
+            if not results and year:
+                if media_type == "tv":
+                    params["first_air_date_year"] = year
+                else:
+                    params.pop("year", None)
+                data_retry, retry_success = await self._fetch(f"/search/{media_type}", params, logs=logs)
+                if retry_success and data_retry:
+                    results = data_retry.get("results", [])
+            return results
+
+        def _on_hit(_c) -> None:
+            if hasattr(logs, "log"):
+                logs.log(f"┃   [DEBUG] TMDB缓存命中: query='{query}'")
+
+        bypass = (not use_cache) or (not self.cache_enabled)
+        res = await _TMDB_CACHE.fetch(
+            key=cache_key, loader=_load, ttl_hours=self.cache_search_hours,
+            tag="tmdb:search", logs=logs, bypass=bypass, on_hit=_on_hit,
+        )
+        if res is None:
             return [], False
-        
-        results = (data or {}).get("results", [])
-        
-        if not results and year:
-            if media_type == "tv":
-                params["first_air_date_year"] = year
-            else:
-                params.pop("year")
-            
-            data_retry, retry_success = await self._fetch(f"/search/{media_type}", params, logs=logs)
-            if retry_success and data_retry: results = data_retry.get("results", [])
-            
-        if use_cache and self.cache_enabled:
-            await MetaCacheManager.set_discover_cache(cache_key, results, expire_hours=self.cache_search_hours)
-        return results, True
+        return res, True
 
     async def search_multi(self, query: str, year: Optional[str] = None, logs: Any = None, lang: str = None, use_cache: bool = True) -> Tuple[List[Dict], bool]:
         """
         TMDB 多类型搜索接口
-        
+
         Returns:
             Tuple[List[Dict], bool]: (results, success)
-            - results: 搜索结果列表
-            - success: True 表示请求成功，False 表示网络错误
         """
         lang = lang or self.search_language
         cache_key = f"tmdb:search:multi:{lang}:{query}:{year or ''}"
-        if use_cache and self.cache_enabled:
-            cached = await MetaCacheManager.get_discover_cache(cache_key)
-            if cached: return cached, True
 
-        params = {"query": query, "include_adult": "true", "language": lang}
-        
-        data, success = await self._fetch("/search/multi", params, logs=logs)
-        if not success:
+        async def _load() -> Optional[List[Dict]]:
+            params = {"query": query, "include_adult": "true", "language": lang}
+            data, success = await self._fetch("/search/multi", params, logs=logs)
+            if not success:
+                raise UpstreamError(reason="search_multi failed")
+            results = (data or {}).get("results", [])
+            return [r for r in results if r.get("media_type") in ["movie", "tv"]]
+
+        bypass = (not use_cache) or (not self.cache_enabled)
+        res = await _TMDB_CACHE.fetch(
+            key=cache_key, loader=_load, ttl_hours=self.cache_search_hours,
+            tag="tmdb:search_multi", logs=logs, bypass=bypass,
+        )
+        if res is None:
             return [], False
-        
-        results = (data or {}).get("results", [])
-        
-        results = [r for r in results if r.get("media_type") in ["movie", "tv"]]
-        
-        if use_cache and self.cache_enabled:
-            await MetaCacheManager.set_discover_cache(cache_key, results, expire_hours=self.cache_search_hours)
-        return results, True
+        return res, True
 
     async def smart_search(self, cn_name: Optional[str], en_name: Optional[str], year: Optional[str], media_type: str, logs: Any, anime_priority: bool = True, original_cn_name: Optional[str] = None) -> Optional[Dict]:
         def _log(msg):
@@ -632,20 +633,24 @@ class TMDBProvider:
     async def _get_alt_titles(self, media_type: str, tmdb_id: str, logs: Any = None) -> List[str]:
         """[New] 拉取 TMDB 别名表 (alternative_titles)，结果长缓存（别名基本不变）"""
         cache_key = f"tmdb:alt_titles:{media_type}:{tmdb_id}"
-        if self.cache_enabled:
-            cached = await MetaCacheManager.get_discover_cache(cache_key)
-            if cached is not None: return cached
 
-        data, success = await self._fetch(f"/{media_type}/{tmdb_id}/alternative_titles", logs=logs)
-        titles: List[str] = []
-        if success and data:
-            for t in (data.get("titles") or data.get("results") or []):
-                name = t.get("title") or t.get("name")
-                if name: titles.append(name)
+        async def _load() -> Optional[List[str]]:
+            data, success = await self._fetch(f"/{media_type}/{tmdb_id}/alternative_titles", logs=logs)
+            if not success:
+                raise UpstreamError(reason="alt_titles failed")
+            titles: List[str] = []
+            if data:
+                for t in (data.get("titles") or data.get("results") or []):
+                    name = t.get("title") or t.get("name")
+                    if name:
+                        titles.append(name)
+            return titles
 
-        if self.cache_enabled:
-            await MetaCacheManager.set_discover_cache(cache_key, titles, expire_hours=self.cache_alt_titles_hours)
-        return titles
+        res = await _TMDB_CACHE.fetch(
+            key=cache_key, loader=_load, ttl_hours=self.cache_alt_titles_hours,
+            tag=f"tmdb:alt:{tmdb_id}", logs=logs, bypass=not self.cache_enabled,
+        )
+        return res if res is not None else []
 
     async def _review_fuzzy_with_aliases(self, scored_pool, targets, cn_name, en_name, logs, anime_priority, year, default_type: str = "tv"):
         """[New] 模糊命中复核: 最佳候选为模糊命中或全 0 分时，拉取 top2 的别名参与对撞后重新打分排序"""
@@ -840,89 +845,90 @@ class TMDBProvider:
         获取人物详情
         """
         cache_key = f"tmdb:person:detail:v6:{person_id}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
 
-        data, _ = await self._fetch(f"/person/{person_id}", logs=logs)
-        if not data: return None
-        
-        known_for = []
-        search_data, _ = await self._fetch("/search/person", {"query": data.get("name", "")}, logs=logs)
-        if search_data and search_data.get("results"):
-            for person in search_data.get("results", []):
-                if str(person.get("id")) == str(person_id):
-                    for item in person.get("known_for", []):
-                        media_type = item.get("media_type", "tv")
-                        norm = TMDBMatcher.normalize(item, media_type_hint=media_type)
-                        known_for.append({
-                            **norm,
-                            "poster_path": self._proxy_img(item.get("poster_path")),
-                            "backdrop_path": self._proxy_img(item.get("backdrop_path"), "w1280"),
-                            "media_type": media_type
-                        })
-                    break
-        
-        result = {
-            "id": data.get("id"),
-            "name": data.get("name"),
-            "original_name": data.get("original_name"),
-            "profile_path": self._proxy_img(data.get("profile_path"), "w500"),
-            "biography": data.get("biography"),
-            "birthday": data.get("birthday"),
-            "deathday": data.get("deathday"),
-            "place_of_birth": data.get("place_of_birth"),
-            "popularity": data.get("popularity"),
-            "known_for_department": data.get("known_for_department"),
-            "gender": data.get("gender"),
-            "imdb_id": data.get("imdb_id"),
-            "homepage": data.get("homepage"),
-            "also_known_as": data.get("also_known_as", []),
-            "known_for": known_for
-        }
-        
-        await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=24 * 7)
-        return result
+        async def _load() -> Optional[Dict]:
+            data, success = await self._fetch(f"/person/{person_id}", logs=logs)
+            if not success:
+                raise UpstreamError(reason="person detail failed")
+            if not data:
+                return None
+
+            known_for = []
+            search_data, _ = await self._fetch("/search/person", {"query": data.get("name", "")}, logs=logs)
+            if search_data and search_data.get("results"):
+                for person in search_data.get("results", []):
+                    if str(person.get("id")) == str(person_id):
+                        for item in person.get("known_for", []):
+                            media_type = item.get("media_type", "tv")
+                            norm = TMDBMatcher.normalize(item, media_type_hint=media_type)
+                            known_for.append({
+                                **norm,
+                                "poster_path": self._proxy_img(item.get("poster_path")),
+                                "backdrop_path": self._proxy_img(item.get("backdrop_path"), "w1280"),
+                                "media_type": media_type
+                            })
+                        break
+
+            return {
+                "id": data.get("id"),
+                "name": data.get("name"),
+                "original_name": data.get("original_name"),
+                "profile_path": self._proxy_img(data.get("profile_path"), "w500"),
+                "biography": data.get("biography"),
+                "birthday": data.get("birthday"),
+                "deathday": data.get("deathday"),
+                "place_of_birth": data.get("place_of_birth"),
+                "popularity": data.get("popularity"),
+                "known_for_department": data.get("known_for_department"),
+                "gender": data.get("gender"),
+                "imdb_id": data.get("imdb_id"),
+                "homepage": data.get("homepage"),
+                "also_known_as": data.get("also_known_as", []),
+                "known_for": known_for
+            }
+
+        return await _TMDB_CACHE.fetch(key=cache_key, loader=_load, ttl_hours=24 * 7, tag=f"tmdb:person:{person_id}", logs=logs)
 
     async def get_person_credits(self, person_id: str, logs: Any = None) -> Dict:
         """
         获取人物参演作品列表
         """
         cache_key = f"tmdb:person:credits:v4:{person_id}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached: return cached
 
-        data, _ = await self._fetch(f"/person/{person_id}/combined_credits", logs=logs)
-        if not data: return {"cast": [], "crew": []}
-        
-        cast_list = []
-        for item in data.get("cast", []):
-            media_type = item.get("media_type", "tv")
-            norm = TMDBMatcher.normalize(item, media_type_hint=media_type)
-            cast_list.append({
-                **norm,
-                "poster_path": self._proxy_img(item.get("poster_path")),
-                "backdrop_path": self._proxy_img(item.get("backdrop_path"), "w1280"),
-                "character": item.get("character"),
-                "media_type": media_type
-            })
-        
-        cast_list.sort(key=lambda x: (x.get("release_date") or x.get("first_air_date") or ""), reverse=True)
-        
-        crew_list = []
-        for item in data.get("crew", []):
-            media_type = item.get("media_type", "tv")
-            norm = TMDBMatcher.normalize(item, media_type_hint=media_type)
-            crew_list.append({
-                **norm,
-                "poster_path": self._proxy_img(item.get("poster_path")),
-                "backdrop_path": self._proxy_img(item.get("backdrop_path"), "w1280"),
-                "job": item.get("job"),
-                "department": item.get("department"),
-                "media_type": media_type
-            })
-        
-        crew_list.sort(key=lambda x: (x.get("release_date") or x.get("first_air_date") or ""), reverse=True)
-        
-        result = {"cast": cast_list, "crew": crew_list}
-        await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=24 * 7)
-        return result
+        async def _load() -> Optional[Dict]:
+            data, success = await self._fetch(f"/person/{person_id}/combined_credits", logs=logs)
+            if not success:
+                raise UpstreamError(reason="person credits failed")
+            if not data:
+                return None
+
+            cast_list = []
+            for item in data.get("cast", []):
+                media_type = item.get("media_type", "tv")
+                norm = TMDBMatcher.normalize(item, media_type_hint=media_type)
+                cast_list.append({
+                    **norm,
+                    "poster_path": self._proxy_img(item.get("poster_path")),
+                    "backdrop_path": self._proxy_img(item.get("backdrop_path"), "w1280"),
+                    "character": item.get("character"),
+                    "media_type": media_type
+                })
+            cast_list.sort(key=lambda x: (x.get("release_date") or x.get("first_air_date") or ""), reverse=True)
+
+            crew_list = []
+            for item in data.get("crew", []):
+                media_type = item.get("media_type", "tv")
+                norm = TMDBMatcher.normalize(item, media_type_hint=media_type)
+                crew_list.append({
+                    **norm,
+                    "poster_path": self._proxy_img(item.get("poster_path")),
+                    "backdrop_path": self._proxy_img(item.get("backdrop_path"), "w1280"),
+                    "job": item.get("job"),
+                    "department": item.get("department"),
+                    "media_type": media_type
+                })
+            crew_list.sort(key=lambda x: (x.get("release_date") or x.get("first_air_date") or ""), reverse=True)
+            return {"cast": cast_list, "crew": crew_list}
+
+        res = await _TMDB_CACHE.fetch(key=cache_key, loader=_load, ttl_hours=24 * 7, tag=f"tmdb:credits:{person_id}", logs=logs)
+        return res if res is not None else {"cast": [], "crew": []}
