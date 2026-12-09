@@ -155,6 +155,7 @@ async def parse_entries(content: bytes, catalog: Optional[Dict[int, Dict[str, An
                 "description": _text(item.find("description")) or "",
                 "guid": guid,
                 "pub_date": _text(item.find("pubDate")) or "",
+                "size": meta.get("file_size"),
                 "site_facts": site_facts,
                 "bgm_id": site_facts.get("bgm_id") if site_facts else None,
                 "bgm_title": site_facts.get("bgm_title") if site_facts else None,

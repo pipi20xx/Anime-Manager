@@ -196,6 +196,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/detail/BangumiDetailView.vue'),
       },
       {
+        path: '/anibt/:bgmId',
+        name: 'AniBtBrowse',
+        component: () => import('@/views/anibt/AniBtBrowseView.vue'),
+      },
+      {
         path: '/person/:id',
         name: 'TmdbPersonDetail',
         component: () => import('@/views/detail/TmdbPersonDetailView.vue'),

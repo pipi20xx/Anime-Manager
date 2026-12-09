@@ -155,6 +155,12 @@ function handleSearchResource() {
   if (keyword) navStore.triggerGlobalSearch(keyword)
 }
 
+/** 搜索 AniBT — 打开该番的 AniBT 种子浏览页 */
+function handleSearchAniBt() {
+  const title = detail.value?.title || detail.value?.original_title || ''
+  navStore.openAniBtBrowse(bangumiId.value, title)
+}
+
 /** 打开 Bangumi 官网页面 */
 function openExternal() {
   window.open(`https://bangumi.tv/subject/${bangumiId.value}`, '_blank')
@@ -289,6 +295,14 @@ onMounted(() => {
                 @click="handleSearchResource"
               >
                 搜资源
+              </v-btn>
+              <v-btn
+                variant="tonal"
+                color="primary"
+                prepend-icon="mdi-magnet"
+                @click="handleSearchAniBt"
+              >
+                搜索 AniBT
               </v-btn>
             </div>
 

@@ -50,6 +50,11 @@ export const useNavigationStore = defineStore('navigation', () => {
     router.push({ name: 'BangumiDetail', params: { id } })
   }
 
+  /** 打开 AniBT 种子浏览页（详情页「搜索 AniBT」入口） */
+  function openAniBtBrowse(bgmId: string | number, title?: string) {
+    router.push({ name: 'AniBtBrowse', params: { bgmId }, query: title ? { title } : undefined })
+  }
+
   function openTmdbPersonDetail(id: string | number) {
     router.push({ name: 'TmdbPersonDetail', params: { id } })
   }
@@ -63,6 +68,7 @@ export const useNavigationStore = defineStore('navigation', () => {
     triggerGlobalSearch,
     openTmdbDetail,
     openBangumiDetail,
+    openAniBtBrowse,
     openTmdbPersonDetail,
   }
 })

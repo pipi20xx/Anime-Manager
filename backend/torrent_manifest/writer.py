@@ -22,11 +22,14 @@ class TorrentManifestWriter:
         feed_id: Optional[int] = None,
         facts: Optional[Dict[str, Any]] = None,
         task_id: Optional[str] = None,
+        force: bool = False,
     ) -> None:
         """RSS 推送成功后调用；磁力链（无字节）或开关关闭时静默跳过。
 
         任何失败只记日志，绝不影响下载主流程。task_id 提供时同步写入任务日志，
         便于在任务中心直接看到「为什么没写/写了什么」。
+
+        force=True：无条件写入（用于「一次性下载」这类没有订阅源开关的场景）。
         """
 
         async def _task_log(message: str, level: str = "INFO") -> None:
@@ -41,7 +44,7 @@ class TorrentManifestWriter:
         if not torrent_content or not info_hash:
             await _task_log(f"🧩 种子清单: 磁力链/无种子字节，跳过写入清单库: {title}", "INFO")
             return  # 磁力链 / 无哈希：不写表
-        if feed_id is None:
+        if feed_id is None and not force:
             await _task_log(f"🧩 种子清单: 缺少订阅源 ID，跳过写入: {title}", "WARN")
             return
 
@@ -50,9 +53,11 @@ class TorrentManifestWriter:
             from sqlmodel import select
             from database import db
 
-            async with db.session_scope():
-                feed = await db.get(Feed, feed_id)
-            if not feed or not getattr(feed, "parse_torrent_manifest", False):
+            feed = None
+            if feed_id is not None:
+                async with db.session_scope():
+                    feed = await db.get(Feed, feed_id)
+            if not force and (not feed or not getattr(feed, "parse_torrent_manifest", False)):
                 await _task_log(f"🧩 种子清单: 订阅源未开启「种子清单复用」，跳过: {title}", "INFO")
                 return
 

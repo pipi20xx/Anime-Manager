@@ -4,6 +4,17 @@
 export { api, apiFetch } from './client'
 export { authApi } from './auth'
 export { exploreApi } from './explore'
+export { anibtApi } from './anibt'
+export type {
+  AniBtSeed,
+  AniBtGroup,
+  AniBtSeedsResponse,
+  AniBtManifest,
+  AniBtFile,
+  AniBtDownloadItem,
+  AniBtDownloadRequest,
+  AniBtDownloadResult,
+} from './anibt'
 export { tmdbApi } from './tmdb'
 export { bangumiApi } from './bangumi'
 export { organizerApi } from './organizer'

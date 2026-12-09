@@ -1,0 +1,108 @@
+<script setup lang="ts">
+/** 第 2 步设置卡片：下载客户端、保存路径、分类/标签、集数偏移、种子清单模式。 */
+import { computed } from 'vue'
+import { SectionHeader } from '@/components/common'
+
+defineOptions({ name: 'AniBtSettingsPanel' })
+
+interface AniBtClientOption {
+  id: string
+  name: string
+  type?: string
+  default_save_path?: string
+}
+
+const props = withDefaults(defineProps<{
+  clients: AniBtClientOption[]
+  submitting?: boolean
+}>(), {
+  submitting: false,
+})
+
+const clientId = defineModel<string>('clientId', { default: '' })
+const savePath = defineModel<string>('savePath', { default: '' })
+const category = defineModel<string>('category', { default: '' })
+const tags = defineModel<string>('tags', { default: '' })
+const manifest = defineModel<boolean>('manifest', { default: true })
+const episodeOffset = defineModel<number>('episodeOffset', { default: 0 })
+
+const clientItems = computed(() =>
+  props.clients.map((c) => ({ title: `${c.name}（${c.type || 'qbittorrent'}）`, value: c.id })),
+)
+
+function onClientChange(id: string) {
+  clientId.value = id
+  const client = props.clients.find((c) => c.id === id)
+  if (client?.default_save_path) savePath.value = client.default_save_path
+}
+
+function onOffsetInput(value: string) {
+  const num = Number(value)
+  episodeOffset.value = Number.isFinite(num) ? Math.trunc(num) : 0
+}
+</script>
+
+<template>
+  <v-card class="glass-card anibt-settings" flat>
+    <v-card-text class="d-flex flex-column ga-4">
+      <SectionHeader icon="mdi-cog-outline" title="下载设置" />
+
+      <v-select
+        :model-value="clientId"
+        :items="clientItems"
+        label="下载客户端"
+        variant="outlined"
+        density="compact"
+        hide-details
+        :menu-props="{ maxHeight: 320 }"
+        @update:model-value="onClientChange"
+      >
+        <template #no-data>
+          <span class="text-caption">未配置下载客户端</span>
+        </template>
+      </v-select>
+
+      <v-text-field
+        v-model="savePath"
+        label="保存路径（留空用客户端默认）"
+        variant="outlined"
+        density="compact"
+        hide-details
+      />
+
+      <div class="d-flex ga-2">
+        <v-text-field v-model="category" label="分类" variant="outlined" density="compact" hide-details />
+        <v-text-field v-model="tags" label="标签" variant="outlined" density="compact" hide-details />
+      </div>
+
+      <v-text-field
+        :model-value="String(episodeOffset)"
+        type="number"
+        label="集数偏移（可选，默认 0）"
+        variant="outlined"
+        density="compact"
+        hide-details
+        @update:model-value="onOffsetInput"
+      />
+
+      <v-switch v-model="manifest" color="primary" density="compact" hide-details>
+        <template #label>
+          <div>
+            <span class="font-weight-medium">种子清单模式</span>
+            <span class="text-caption ml-1">写入种子清单，整理时复用识别事实（推荐）</span>
+          </div>
+        </template>
+      </v-switch>
+
+      <div v-if="!clients.length" class="text-caption text-warning">
+        未检测到下载客户端，请先在「系统设置 → 下载客户端」配置后再试。
+      </div>
+    </v-card-text>
+  </v-card>
+</template>
+
+<style scoped>
+.anibt-settings {
+  border-radius: var(--glass-radius, 12px);
+}
+</style>
