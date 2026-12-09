@@ -697,6 +697,16 @@
   background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(4px);
 }
+/* 纯 BGMID 直通订阅角标（无 TMDB、仅 Bangumi 身份） */
+.poster-pill--bgm {
+  bottom: 6px;
+  left: 6px;
+  font-weight: 700;
+  color: #29b6f6;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
 
 /* ── 33f. 卡片下方信息区 ── */
 .media-card__info {

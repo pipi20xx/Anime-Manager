@@ -18,7 +18,7 @@ from .constants import (
 )
 from .fields import build_site_facts
 from .parser import parse_entries
-from .urls import build_rss_url, resolve_feed_url
+from .urls import build_rss_url, build_anime_feed_url, resolve_feed_url
 from .season_catalog import ensure_catalog, lookup_by_bgm
 
 __all__ = [
@@ -31,6 +31,7 @@ __all__ = [
     "build_site_facts",
     "parse_entries",
     "build_rss_url",
+    "build_anime_feed_url",
     "resolve_feed_url",
     "ensure_catalog",
     "lookup_by_bgm",

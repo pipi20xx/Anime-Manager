@@ -135,11 +135,13 @@ class Matcher:
 
     @staticmethod
     async def download(entry: Dict, rule: Rule, task_id: str = None,
-                       feed_id: Optional[int] = None) -> Tuple[bool, Optional[str], Optional[str]]:
+                       feed_id: Optional[int] = None,
+                       facts: Optional[Dict[str, Any]] = None) -> Tuple[bool, Optional[str], Optional[str]]:
         """
         将匹配的条目推送到下载客户端。
         返回: (是否成功, InfoHash, 失败原因)
         feed_id: 条目所属订阅源 ID，用于按订阅源开关 parse_torrent_manifest 决定是否写种子清单。
+        facts: 冻结识别事实（可选）；直取补全这类没有 FeedItem 落库的场景传入，供种子清单复用。
         """
         import requests
         import asyncio
@@ -264,6 +266,7 @@ class Matcher:
                     title=title,
                     guid=guid,
                     feed_id=feed_id,
+                    facts=facts,
                     task_id=task_id,
                 )
             except Exception as exc:  # noqa: BLE001

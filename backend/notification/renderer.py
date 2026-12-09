@@ -243,27 +243,82 @@ class NotificationRenderer:
             f"✅ <b>状态：</b>所有指定集数已补全，任务已自动清理。\n"
         )
 
+    @staticmethod
+    def _format_episode_set(season, ep_nums) -> str:
+        """把集数列表格式化为 ``S01 E01-E08`` / ``S01 E01, E03`` 形式。
+
+        - 单集：``S01 E01``
+        - 连续：``S01 E01-E08``
+        - 断续：``S01 E01, E03, E05``
+        """
+        uniq = sorted({int(e) for e in ep_nums if e is not None})
+        s = f"S{season:02d}" if isinstance(season, int) else (f"S{season}" if season else "")
+        if not uniq:
+            return s
+        if len(uniq) == 1:
+            e_disp = f"E{uniq[0]:02d}"
+        elif uniq == list(range(uniq[0], uniq[-1] + 1)):
+            e_disp = f"E{uniq[0]:02d}-E{uniq[-1]:02d}"
+        else:
+            e_disp = ", ".join(f"E{n:02d}" for n in uniq)
+        return f"{s} {e_disp}".strip()
+
     def _render_sub_matched(self, n: "Notification") -> str:
         d = n.data
+        # 批量补全汇总：一次补全任务推了多集，data 里带 episodes 列表 → 合并为一条
+        episodes = d.get("episodes")
+        if episodes:
+            return self._render_sub_matched_aggregated(d, episodes)
+
         tmdb_title = d.get("tmdb_title", "")
         year = d.get("year", "")
-        category = d.get("category", "剧集")
         se_info = d.get("se_info", "")
         resolution = d.get("resolution", "") or "未知"
         team = d.get("team", "") or "未知"
         tmdb_id = d.get("tmdb_id")
         source_title = d.get("source_title", "")
         raw_title = d.get("raw_title", "Unknown")
-        return (
-            f"🎯 <b>发现订阅更新：{tmdb_title}</b>\n\n"
-            f"🎬 <b>名称：</b>{tmdb_title} ({year})\n"
-            f"🔢 <b>季集：</b>{se_info}\n"
-            f"📊 <b>质量：</b>{resolution}\n"
-            f"👥 <b>组名：</b>{team}\n"
-            f"🆔 <b>影号：</b>{tmdb_id}\n"
-            f"📋 <b>来源：</b>{source_title}\n\n"
-            f"📦 <b>资源：</b><code>{raw_title}</code>\n"
-        )
+
+        lines = [f"🎯 <b>发现订阅更新：{tmdb_title}</b>\n"]
+        name_line = f"🎬 <b>名称：</b>{tmdb_title} ({year})" if year else f"🎬 <b>名称：</b>{tmdb_title}"
+        lines.append(name_line)
+        if se_info:
+            lines.append(f"🔢 <b>季集：</b>{se_info}")
+        lines.append(f"📊 <b>质量：</b>{resolution}")
+        lines.append(f"👥 <b>组名：</b>{team}")
+        # 影号：无 ID 时不显示空行
+        if tmdb_id:
+            lines.append(f"🆔 <b>影号：</b>{tmdb_id}")
+        # 来源：与标题重复时省略
+        if source_title and source_title != tmdb_title:
+            lines.append(f"📋 <b>来源：</b>{source_title}")
+        # 资源：与标题/来源重复时省略，避免同一串重复出现
+        if raw_title and raw_title not in (tmdb_title, source_title):
+            lines.append(f"\n📦 <b>资源：</b><code>{self._safe_html(raw_title)}</code>")
+        return "\n".join(lines)
+
+    def _render_sub_matched_aggregated(self, d: dict, episodes) -> str:
+        """批量补全汇总排版：一条消息展示本次补全的全部集数。"""
+        tmdb_title = d.get("tmdb_title", "")
+        year = d.get("year", "")
+        resolution = d.get("resolution", "") or "未知"
+        team = d.get("team", "") or "未知"
+        tmdb_id = d.get("tmdb_id")
+        season = d.get("season", 1)
+
+        ep_set = self._format_episode_set(season, episodes)
+        total = len({int(e) for e in episodes if e is not None})
+
+        lines = [f"🎯 <b>订阅补全：{tmdb_title}</b>\n"]
+        name_line = f"🎬 <b>名称：</b>{tmdb_title} ({year})" if year else f"🎬 <b>名称：</b>{tmdb_title}"
+        lines.append(name_line)
+        lines.append(f"🔢 <b>季集：</b>{ep_set}")
+        lines.append(f"📊 <b>质量：</b>{resolution}")
+        lines.append(f"👥 <b>组名：</b>{team}")
+        if tmdb_id:
+            lines.append(f"🆔 <b>影号：</b>{tmdb_id}")
+        lines.append(f"📦 <b>本次推送：</b>{total} 集")
+        return "\n".join(lines)
 
     def _render_episode_aired(self, n: "Notification") -> str:
         d = n.data

@@ -144,7 +144,15 @@ async def run_subscription_fill(
     流程：Jackett 搜索 → 逐条识别 → TMDB/季度/集数校验 → 已下载去重 →
     匹配条件过滤 → 推送下载 → 写 SubscribedEpisode → 通知。
     返回本次推送的条目数。
+
+    纯 BGMID 直通订阅（tmdb_id 为空、仅 bangumi_id 身份）不适用 Jackett+TMDB
+    校验，改走 AniBT anime 源直取补全（rss_core.anibt_fill）。
     """
+
+    # 纯 BGMID 直通订阅：从订阅所选监控的 AniBT 源拼接 anime.xml?bgmId= 直取补全
+    if (not str(getattr(sub, "tmdb_id", "") or "").strip()) and str(getattr(sub, "bangumi_id", "") or "").strip():
+        from rss_core.anibt_fill import run_anibt_direct_fill
+        return await run_anibt_direct_fill(sub, logger_func=logger_func, task_id=task_id)
 
     async def _log(msg: str, l_type: str = "info", extra: Optional[Dict[str, Any]] = None):
         if logger_func:
@@ -166,6 +174,8 @@ async def run_subscription_fill(
 
     pushed_count = 0
     total = len(search_results)
+    pushed_records: list = []   # 批量补全逐集记录，循环结束后合并成一条通知
+    movie_items: list = []      # 电影单条通知暂存（集数不合并）
 
     async def check_is_completed():
         """订阅内所有集数是否都已下载（内部按需开短 session）。"""
@@ -325,8 +335,18 @@ async def run_subscription_fill(
                 pushed_count += 1
                 await _log(f"成功补全推送: {title}", l_type="hit")
 
-                # [Notify]
-                await notification_manager.notify_sub_matched(sub=sub, item=final)
+                # [Notify] 批量补全：先累积，循环结束后合并成一条汇总通知（避免逐集刷屏）
+                if sub.media_type == "tv":
+                    ep_list = list(range(episode, end_ep + 1)) if (is_batch and end_ep) else [episode]
+                    pushed_records.append({
+                        "season": season or 1,
+                        "episodes": ep_list,
+                        "resolution": final.get("resolution") or "",
+                        "team": final.get("team") or "",
+                        "title": title,
+                    })
+                else:
+                    movie_items.append(final)
 
                 if await check_is_completed():
                     await _log("补全圆满结束。", l_type="finish")
@@ -338,6 +358,18 @@ async def run_subscription_fill(
         await asyncio.sleep(0.05)
 
     await _log(f"任务完成，共推送 {pushed_count} 个集数", l_type="finish", extra={"pushed": pushed_count})
+
+    # 批量补全汇总通知：一次任务只发一条，避免逐集刷屏
+    if pushed_records:
+        try:
+            await notification_manager.notify_sub_fill_summary(sub=sub, records=pushed_records)
+        except Exception as e:
+            logger.warning(f"[Search] 补全汇总通知发送失败 ({sub.title}): {e}")
+    for _item in movie_items:
+        try:
+            await notification_manager.notify_sub_matched(sub=sub, item=_item)
+        except Exception as e:
+            logger.warning(f"[Search] 电影补全通知发送失败 ({sub.title}): {e}")
 
     if await check_is_completed():
         log_audit("订阅", "自动完结", f"检测到订阅 '{sub.title}' 已全部完成，自动清理任务")

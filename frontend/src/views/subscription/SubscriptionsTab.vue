@@ -321,6 +321,14 @@ defineExpose({ fetchSubscriptions })
             <div v-else-if="sub.pushed_count > 0" class="poster-pill poster-pill--pushed">
               <v-icon size="12" class="mr-1">mdi-check-circle-outline</v-icon>已推送
             </div>
+            <!-- BGM 直通角标：无 TMDB、仅以 Bangumi ID 为身份 -->
+            <div
+              v-if="!sub.tmdb_id && sub.bangumi_id"
+              class="poster-pill poster-pill--bgm"
+              title="纯 BGMID 直通订阅（补全走 AniBT 源）"
+            >
+              <v-icon size="12" class="mr-1">mdi-rss</v-icon>BGM直通
+            </div>
             <!-- 洗版标签 -->
             <div v-if="getUpgradeStatus(sub)" class="poster-pill poster-pill--upgrade">
               <v-icon size="12" :color="getUpgradeStatus(sub)?.allowed ? 'primary' : 'grey'">mdi-arrow-up-bold</v-icon>
@@ -375,6 +383,7 @@ defineExpose({ fetchSubscriptions })
       v-model:show="showFillModal"
       :sub-id="currentSub?.id"
       :sub-title="currentSub?.title || ''"
+      :bgm-only="!!currentSub && !currentSub.tmdb_id && !!currentSub.bangumi_id"
       @finish="fetchSubscriptions"
     />
 

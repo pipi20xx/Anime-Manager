@@ -17,6 +17,8 @@ const props = defineProps<{
   show: boolean
   subId: number | null | undefined
   subTitle: string
+  /** 纯 BGMID 直通订阅：补全从监控的 AniBT 源拼接 anime.xml?bgmId= 直取，无需 Jackett */
+  bgmOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -205,9 +207,24 @@ watch(() => props.show, (val) => {
       <v-divider />
 
       <v-card-text class="pa-4">
+        <!-- BGMID 直通提示：无需 Jackett -->
+        <v-alert
+          v-if="bgmOnly"
+          type="info"
+          variant="tonal"
+          density="compact"
+          class="mb-4"
+          icon="mdi-rss"
+        >
+          <div class="font-weight-medium">纯 BGMID 直通订阅</div>
+          <div class="text-caption mt-1">
+            补全会从你为该订阅监控的 AniBT 源拼接「anime.xml?bgmId=」地址直接拉取，无需 Jackett，也不需要 TMDB 识别。
+          </div>
+        </v-alert>
+
         <!-- Jackett 未配置提示 -->
         <v-alert
-          v-if="!jackettConfigured"
+          v-if="!bgmOnly && !jackettConfigured"
           type="warning"
           variant="tonal"
           density="compact"
@@ -224,6 +241,7 @@ watch(() => props.show, (val) => {
         <v-card class="glass-card pa-3 mb-4" variant="flat">
           <div class="d-flex align-center justify-space-between mb-3">
             <v-select
+              v-if="!bgmOnly"
               v-model="selectedIndexerId"
               label="搜寻范围"
               :items="indexers.map(i => ({ title: i.name, value: i.id }))"
@@ -233,13 +251,14 @@ watch(() => props.show, (val) => {
               style="max-width: 260px;"
               :disabled="isRunning"
             />
+            <div v-else class="text-caption text-medium-emphasis">数据来源：AniBT 源 anime.xml?bgmId=</div>
             <div class="d-flex ga-2">
               <v-btn
                 v-if="!isRunning"
                 variant="tonal" color="primary"
                 size="small"
                 prepend-icon="mdi-play"
-                :disabled="!subId || !jackettConfigured"
+                :disabled="!subId || (!bgmOnly && !jackettConfigured)"
                 @click="startProcess"
               >开始搜寻补全</v-btn>
               <v-btn

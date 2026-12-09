@@ -402,6 +402,61 @@ class NotificationManager:
             image_url=photo_url,
         ))
 
+    async def notify_sub_fill_summary(self, sub: Any, records: list) -> None:
+        """批量补全汇总通知：一次补全任务推送的多集合并为一条。
+
+        ``records`` 每项形如::
+
+            {"season": 1, "episodes": [1, 2, 3],
+             "resolution": "1080P", "team": "绿茶字幕组", "title": "原始种子名"}
+
+        仅在确实推送成功时由调用方传入记录；电影等单集场景仍走
+        :meth:`notify_sub_matched` 单条通知。
+        """
+        if not records:
+            return
+        if not self._tg_conf().get("notify_on_sub_push", True):
+            return
+
+        episodes: list[int] = []
+        season = 1
+        resolution = ""
+        team = ""
+        for r in records:
+            for ep in (r.get("episodes") or []):
+                if ep is not None:
+                    try:
+                        episodes.append(int(ep))
+                    except (TypeError, ValueError):
+                        continue
+            season = r.get("season") or season
+            resolution = resolution or (r.get("resolution") or "")
+            team = team or (r.get("team") or "")
+
+        if not episodes:
+            return
+
+        tmdb_title = _get_val(sub, "title") or ""
+        year = _get_val(sub, "year") or ""
+        tmdb_id = _get_val(sub, "tmdb_id")
+        poster_path = _get_val(sub, "poster_path")
+        photo_url = self.get_image_url(poster_path)
+
+        await self.send(Notification(
+            event_type=NotificationEvent.SUB_MATCHED,
+            data={
+                "tmdb_title": tmdb_title,
+                "year": year,
+                "category": "剧集",
+                "season": season,
+                "episodes": episodes,
+                "resolution": resolution,
+                "team": team,
+                "tmdb_id": tmdb_id,
+            },
+            image_url=photo_url,
+        ))
+
     # ── 规则 ──
 
     async def notify_rule_matched(self, title: str, rule_name: str,

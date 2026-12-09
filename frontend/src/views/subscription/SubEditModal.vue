@@ -331,7 +331,7 @@ function handleSave() {
             <div class="d-flex align-center ga-3">
               <v-switch v-model="form.auto_fill" label="定时补全" color="primary" density="compact" hide-details class="flex-shrink-0" />
               <span class="text-caption text-medium-emphasis">
-                开启后会被「任务计划 → 订阅自动搜寻补全」纳入自动搜索（按设定的小时周期去 Jackett 找缺失集数）；关闭则只在手动点「补全」时搜索。
+                开启后会被「任务计划 → 订阅自动搜寻补全」纳入自动补全；有 TMDB 的订阅走 Jackett 搜索，纯 BGM 直通则从你监控的 AniBT 源拼接 anime.xml?bgmId= 直接补全。
               </span>
             </div>
           </v-col>
