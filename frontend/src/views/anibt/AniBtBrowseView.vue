@@ -272,12 +272,8 @@ function goStep2() {
     settings.title =
       (first?.facts?.title as string) || (first?.facts?.bgm_title as string) || first?.title || ''
   }
+  // 进入第 2 步绝不自动下载任何种子；文件清单只能由用户手动点「加载文件清单」触发。
   step.value = 2
-  // 只选 1 个种子时自动加载其文件清单（1 次请求）；多个种子仍按需手动加载，
-  // 避免像之前那样一进第 2 步就批量下载所有种子。
-  if (selectedSeeds.value.length === 1) {
-    void expandSeed(selectedSeeds.value[0])
-  }
 }
 
 function buildFileOverrides(seed: AniBtSeed) {
