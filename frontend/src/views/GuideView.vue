@@ -24,6 +24,7 @@ import torrentManifestMd from '@/docs/torrent-manifest-guide.md?raw'
 import strmMd from '@/docs/strm-guide.md?raw'
 import dataCenterMd from '@/docs/data-center-guide.md?raw'
 import fontManagerMd from '@/docs/font-manager-guide.md?raw'
+import cacheMd from '@/docs/cache-guide.md?raw'
 
 // 预加载 docs 目录下所有图片，将相对路径映射为 Vite 解析后的 URL
 // 解决 Markdown 中 ./xxx.png 相对路径在浏览器中 404 的问题
@@ -65,6 +66,7 @@ const tabs = [
   { value: 'torrent-manifest', label: '种子清单复用 (RSS→整理)', icon: 'mdi-file-tree-outline', md: torrentManifestMd },
   { value: 'strm', label: '虚拟库 (STRM)', icon: 'mdi-link-variant', md: strmMd },
   { value: 'datacenter', label: '数据中心架构', icon: 'mdi-database-outline', md: dataCenterMd },
+  { value: 'cache', label: '数据源缓存逻辑 (BGM/TMDB)', icon: 'mdi-cached', md: cacheMd },
   { value: 'font-manager', label: '字体管家 (assfonts)', icon: 'mdi-format-font', md: fontManagerMd },
 ]
 
