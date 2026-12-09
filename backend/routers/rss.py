@@ -26,6 +26,8 @@ class DetectPreviewRequest(BaseModel):
     filter_platform: Optional[str] = None
     include_keywords: Optional[str] = None
     exclude_keywords: Optional[str] = None
+    rss_include_keywords: Optional[str] = None
+    rss_exclude_keywords: Optional[str] = None
 
 class DetectSubscribeRequest(BaseModel):
     rss_url: str
@@ -43,6 +45,8 @@ class DetectSubscribeRequest(BaseModel):
     filter_platform: Optional[str] = None
     include_keywords: Optional[str] = None
     exclude_keywords: Optional[str] = None
+    rss_include_keywords: Optional[str] = None
+    rss_exclude_keywords: Optional[str] = None
     target_client_id: Optional[str] = None
     save_path: Optional[str] = None
     category: str = "Anime"
@@ -685,7 +689,9 @@ async def preview_rss_detect(req: DetectPreviewRequest):
         filter_effect=req.filter_effect,
         filter_platform=req.filter_platform,
         include_keywords=req.include_keywords,
-        exclude_keywords=req.exclude_keywords
+        exclude_keywords=req.exclude_keywords,
+        rss_include_keywords=req.rss_include_keywords,
+        rss_exclude_keywords=req.rss_exclude_keywords,
     )
 
     if "error" in result:
@@ -730,6 +736,8 @@ async def detect_and_subscribe(req: DetectSubscribeRequest):
             filter_platform=req.filter_platform,
             include_keywords=req.include_keywords,
             exclude_keywords=req.exclude_keywords,
+            rss_include_keywords=req.rss_include_keywords,
+            rss_exclude_keywords=req.rss_exclude_keywords,
             target_client_id=req.target_client_id,
             save_path=req.save_path,
             category=req.category,
@@ -757,6 +765,8 @@ async def detect_and_subscribe(req: DetectSubscribeRequest):
         filter_platform=req.filter_platform,
         include_keywords=req.include_keywords,
         exclude_keywords=req.exclude_keywords,
+        rss_include_keywords=req.rss_include_keywords,
+        rss_exclude_keywords=req.rss_exclude_keywords,
         target_client_id=req.target_client_id,
         save_path=req.save_path,
         category=req.category,

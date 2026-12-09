@@ -55,6 +55,9 @@ const form = reactive({
   id: null as number | null,
   name: '',
   rss_url: '',
+  // RSS 抓取阶段源头过滤（只作用于本探测任务抓到的条目，不传给订阅）
+  rss_include_keywords: '',
+  rss_exclude_keywords: '',
   enabled: true,
   template_id: null as number | null,
   filter_res: '',
@@ -156,6 +159,7 @@ function openAdd() {
   appliedPresetName.value = ''
   Object.assign(form, {
     id: null, name: '', rss_url: '', enabled: true,
+    rss_include_keywords: '', rss_exclude_keywords: '',
     // 任务不再引用预设：参数全部落在表单里，保存的就是最终生效值
     template_id: null,
     filter_res: '', filter_team: '', filter_source: '', filter_codec: '',
@@ -174,6 +178,9 @@ function openEdit(task: any) {
   testResult.value = null
   appliedPresetName.value = ''
   Object.assign(form, { ...task })
+  // 老任务没有这两列：补空串，避免 undefined 绑定
+  if (form.rss_include_keywords === undefined || form.rss_include_keywords === null) form.rss_include_keywords = ''
+  if (form.rss_exclude_keywords === undefined || form.rss_exclude_keywords === null) form.rss_exclude_keywords = ''
   // target_feeds 在库里是逗号串，表单里用数组
   form.target_feeds = typeof task?.target_feeds === 'string' && task.target_feeds
     ? task.target_feeds.split(',').filter(Boolean)
@@ -258,6 +265,8 @@ async function testRss() {
     const config = {
       rss_url: form.rss_url.trim(),
       template_id: form.template_id,
+      rss_include_keywords: form.rss_include_keywords,
+      rss_exclude_keywords: form.rss_exclude_keywords,
       filter_res: form.filter_res,
       filter_team: form.filter_team,
       filter_source: form.filter_source,
@@ -274,7 +283,7 @@ async function testRss() {
     if (data?.detected_shows?.length > 0) {
       success(`识别到 ${data.detected_shows.length} 个番剧`)
     } else {
-      showInfo('未识别到任何番剧')
+      showInfo(data?.message || '未识别到任何番剧')
     }
   } catch (e: any) { showError('测试失败: ' + (e.message || '未知错误')) }
   finally { testing.value = false }
@@ -470,6 +479,20 @@ function formatDateTime(dateStr: string | null): string {
                 已识别为 AniBT 站点源：将使用站点结构化标签直填（分辨率/字幕/语言等），并按 BGM ID 直通建订阅（无需 TMDB 识别；追更/补全依赖「监控订阅源」中的 AniBT 源）。
               </div>
             </v-col>
+            <v-col cols="12" class="pt-0">
+              <div class="text-caption text-medium-emphasis mb-1">RSS 抓取过滤（源头，可选）</div>
+              <v-row density="compact">
+                <v-col cols="12" sm="6">
+                  <v-text-field v-model="form.rss_include_keywords" label="RSS 必须包含" variant="outlined" density="compact" placeholder="抓取时只保留包含这些关键词的条目" hide-details />
+                </v-col>
+                <v-col cols="12" sm="6">
+                  <v-text-field v-model="form.rss_exclude_keywords" label="RSS 排除关键词" variant="outlined" density="compact" placeholder="抓取时跳过包含这些关键词的条目" hide-details />
+                </v-col>
+              </v-row>
+              <div class="text-caption text-medium-emphasis mt-1">
+                在抓取本 RSS 时先行过滤条目：不匹配的直接跳过，不参与识别与自动订阅（空格=且，<code>|</code>=或）。此过滤只作用于本任务、<b>不会</b>传给任务创建的订阅。
+              </div>
+            </v-col>
             <v-col cols="12" sm="6"><v-text-field v-model="form.name" label="任务名称" variant="outlined" density="compact" placeholder="留空自动生成" /></v-col>
             <v-col cols="12" sm="6"><v-text-field v-model="form.interval_minutes" label="执行间隔（分钟）" type="number" variant="outlined" density="compact" placeholder="例如 360" /></v-col>
           </v-row>
@@ -512,6 +535,9 @@ function formatDateTime(dateStr: string | null): string {
             <v-col cols="12"><v-text-field v-model="form.include_keywords" label="必须包含" variant="outlined" density="compact" placeholder="包含这些关键词才下载" /></v-col>
             <v-col cols="12"><v-text-field v-model="form.exclude_keywords" label="排除关键词" variant="outlined" density="compact" placeholder="包含这些关键词则跳过" /></v-col>
           </v-row>
+          <div class="text-caption text-medium-emphasis mt-n1 mb-1">
+            这里的「必须包含 / 排除关键词」会作为任务所创建订阅的下载过滤规则（套用预设时一并带入）；8 项规格匹配条件同样作为订阅的下载过滤规则。若要在抓取本 RSS 阶段先过滤条目，请用上方「RSS 抓取过滤」。
+          </div>
 
           <v-divider class="my-3" />
 
@@ -590,6 +616,11 @@ function formatDateTime(dateStr: string | null): string {
             <div class="text-subtitle-2 font-weight-medium mb-2">测试结果</div>
             <div class="d-flex flex-wrap ga-2 mb-3">
               <v-chip size="small" variant="tonal" label>总条目 {{ testResult.total_entries ?? 0 }}</v-chip>
+              <v-chip
+                v-if="(testResult.keyword_filtered_count ?? 0) > 0"
+                size="small" variant="tonal" color="warning" label
+                :title="(testResult.keyword_filtered_entries || []).join('\n')"
+              >关键词过滤 {{ testResult.keyword_filtered_count }}</v-chip>
               <v-chip size="small" variant="tonal" color="info" label>识别成功 {{ testResult.recognized_count ?? 0 }}</v-chip>
               <v-chip size="small" variant="tonal" color="error" label>识别失败 {{ testResult.failed_count ?? 0 }}</v-chip>
               <v-chip size="small" variant="tonal" color="success" label title="通过当前匹配条件的条目数（含预设）">

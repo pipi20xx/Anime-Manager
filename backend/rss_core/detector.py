@@ -14,6 +14,7 @@ from models import (
 )
 from database import db
 from rss_core.manager import RssManager, normalize_guid
+from rss_core.matcher import Matcher
 from rss_core.subscription_manager import SubscriptionManager
 from recognition.recognizer import MovieRecognizer
 from clients.manager import ClientManager
@@ -118,6 +119,8 @@ class RssDetector:
         filter_team: Optional[str] = None,
         include_keywords: Optional[str] = None,
         exclude_keywords: Optional[str] = None,
+        rss_include_keywords: Optional[str] = None,
+        rss_exclude_keywords: Optional[str] = None,
         **filter_kwargs
     ) -> Dict[str, Any]:
         """
@@ -125,8 +128,9 @@ class RssDetector:
 
         识别不再依赖 feed_items 表缓存：已落库的条目直接取缓存，
         未落库的条目在内存中即时识别，因此任意 RSS 链接填入即可预览。
-        同时真正应用筛选条件（8 个 filter 字段 + 包含/排除关键词，
-        未填时回退到所选预设模板的对应字段），逐条给出通过/被过滤及原因。
+        - rss_include_keywords / rss_exclude_keywords：RSS 抓取阶段的源头过滤（识别前丢弃不匹配条目，
+          不传给订阅）；
+        - include/exclude_keywords + 8 个 filter 字段：作为订阅的下载过滤规则，逐条给出通过/被过滤及原因。
 
         返回:
         {
@@ -178,6 +182,36 @@ class RssDetector:
             filter_effect=filter_kwargs.get("filter_effect") or (tmpl.filter_effect if tmpl else None),
             filter_platform=filter_kwargs.get("filter_platform") or (tmpl.filter_platform if tmpl else None),
         )
+
+        # 【RSS 处理阶段】源头关键词过滤：用任务独立的「RSS 抓取关键词」在识别之前筛掉不符条目，
+        # 避免无关条目进入识别与自动订阅。这是 RSS 链接自身的抓取门槛；
+        # 订阅自己的 include/exclude_keywords（来自预设/匹配条件）仍然原样透传给任务创建的订阅。
+        raw_total = len(entries)
+        keyword_filtered_titles: List[str] = []
+        eff_include = rss_include_keywords
+        eff_exclude = rss_exclude_keywords
+        if eff_include or eff_exclude:
+            kept: List[Dict] = []
+            for _e in entries:
+                if Matcher.check_match(_e.get("title") or "", eff_include, eff_exclude, False):
+                    kept.append(_e)
+                else:
+                    keyword_filtered_titles.append(_e.get("title") or "")
+            entries = kept
+            if not entries:
+                return {
+                    "total_entries": raw_total,
+                    "processed_entries": 0,
+                    "keyword_filtered_count": len(keyword_filtered_titles),
+                    "keyword_filtered_entries": keyword_filtered_titles[:20],
+                    "recognized_count": 0,
+                    "filter_passed_count": 0,
+                    "detected_shows": [],
+                    "entries": [],
+                    "failed_count": 0,
+                    "failed_entries": [],
+                    "message": "所有条目均被「RSS 必须包含 / 排除关键词」过滤",
+                }
 
         config = ConfigManager.get_config()
         can_recognize = bool(config.get("tmdb_api_key"))
@@ -340,7 +374,10 @@ class RssDetector:
                 )
 
         return {
-            "total_entries": len(entries),
+            "total_entries": raw_total,
+            "processed_entries": len(entries_out),
+            "keyword_filtered_count": len(keyword_filtered_titles),
+            "keyword_filtered_entries": keyword_filtered_titles[:20],
             "recognized_count": sum(1 for d in entries_out if d["recognized"]),
             "filter_passed_count": sum(1 for d in entries_out if d["filter_passed"]),
             "detected_shows": detected_shows,
@@ -382,6 +419,8 @@ class RssDetector:
         quality_profile_id: Optional[int] = None,
         tags: Optional[str] = None,
         allow_default_template: bool = True,
+        rss_include_keywords: Optional[str] = None,
+        rss_exclude_keywords: Optional[str] = None,
         **filter_kwargs
     ) -> Dict[str, Any]:
         """
@@ -398,7 +437,10 @@ class RssDetector:
         await log_task(task_id, f"🔗 开始探测 RSS: {rss_url[:60]}")
         
         preview = await RssDetector.detect_and_preview(
-            rss_url, template_id, filter_res, filter_team, **filter_kwargs
+            rss_url, template_id, filter_res, filter_team,
+            rss_include_keywords=rss_include_keywords,
+            rss_exclude_keywords=rss_exclude_keywords,
+            **filter_kwargs
         )
         
         if "error" in preview:
@@ -721,7 +763,9 @@ class RssDetector:
                     auto_fill=task.auto_fill,
                     target_feeds=task.target_feeds,
                     quality_profile_id=task.quality_profile_id,
-                    allow_default_template=False
+                    allow_default_template=False,
+                    rss_include_keywords=getattr(task, "rss_include_keywords", None),
+                    rss_exclude_keywords=getattr(task, "rss_exclude_keywords", None),
                 )
                 ran_count += 1
             except Exception as e:
@@ -790,5 +834,7 @@ class RssDetector:
             auto_fill=task.auto_fill,
             target_feeds=task.target_feeds,
             quality_profile_id=task.quality_profile_id,
-            allow_default_template=False
+            allow_default_template=False,
+            rss_include_keywords=getattr(task, "rss_include_keywords", None),
+            rss_exclude_keywords=getattr(task, "rss_exclude_keywords", None),
         )

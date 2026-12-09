@@ -680,6 +680,10 @@ class RssDetectTask(SQLModel, table=True):
     filter_platform: Optional[str] = None
     include_keywords: Optional[str] = None
     exclude_keywords: Optional[str] = None
+    # RSS 抓取阶段的源头关键词过滤（只影响本探测任务抓到的条目，不传给订阅；
+    # 订阅自身的 include/exclude_keywords 仍然通过预设整体透传）
+    rss_include_keywords: Optional[str] = None
+    rss_exclude_keywords: Optional[str] = None
     target_feeds: Optional[str] = None
     target_client_id: Optional[str] = None
     save_path: Optional[str] = None
