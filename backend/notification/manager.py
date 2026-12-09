@@ -310,22 +310,44 @@ class NotificationManager:
 
     # ── 订阅相关 ──
 
+    async def _resolve_bgm_year(self, bgm_id: Any) -> str:
+        """BGM 身份订阅缺年份时，从 Bangumi 详情补出年份（release_date 前 4 位）。"""
+        try:
+            bid = int(str(bgm_id).strip())
+        except (TypeError, ValueError):
+            return ""
+        try:
+            from recognition.data_provider.bangumi.client import BangumiProvider
+            detail = await BangumiProvider.get_subject_details(bid)
+            if detail:
+                rd = detail.get("release_date") or detail.get("date")
+                if rd:
+                    return str(rd)[:4]
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f"[通知] 解析 Bangumi 年份失败 bgm_id={bgm_id}: {e}")
+        return ""
+
     async def notify_sub_added(self, sub: Any) -> None:
         """新增订阅通知。"""
         if not self._tg_conf().get("notify_on_sub_add", True):
             return
 
         photo_url = self.get_image_url(_get_val(sub, "poster_path"))
+        bgm_id = _get_val(sub, "bangumi_id")
+        year = _get_val(sub, "year") or ""
+        if not year and bgm_id:
+            year = await self._resolve_bgm_year(bgm_id)
         await self.send(Notification(
             event_type=NotificationEvent.SUB_ADDED,
             data={
                 "title": _get_val(sub, "title"),
-                "year": _get_val(sub, "year", ""),
+                "year": year,
                 "media_type": _get_val(sub, "media_type", "tv"),
                 "season": _get_val(sub, "season", 1),
                 "start_episode": _get_val(sub, "start_episode", 1),
                 "end_episode": _get_val(sub, "end_episode", 0),
                 "tmdb_id": _get_val(sub, "tmdb_id"),
+                "bgm_id": bgm_id,
             },
             image_url=photo_url,
         ))
@@ -336,16 +358,21 @@ class NotificationManager:
             return
 
         photo_url = self.get_image_url(_get_val(sub, "poster_path"))
+        bgm_id = _get_val(sub, "bangumi_id")
+        year = _get_val(sub, "year") or ""
+        if not year and bgm_id:
+            year = await self._resolve_bgm_year(bgm_id)
         await self.send(Notification(
             event_type=NotificationEvent.SUB_DELETED,
             data={
                 "title": _get_val(sub, "title"),
-                "year": _get_val(sub, "year", ""),
+                "year": year,
                 "media_type": _get_val(sub, "media_type", "tv"),
                 "season": _get_val(sub, "season", 1),
                 "start_episode": _get_val(sub, "start_episode", 1),
                 "end_episode": _get_val(sub, "end_episode", 0),
                 "tmdb_id": _get_val(sub, "tmdb_id"),
+                "bgm_id": bgm_id,
             },
             image_url=photo_url,
         ))

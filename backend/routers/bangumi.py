@@ -178,11 +178,13 @@ async def match_tmdb(subject_id: int):
 
 def _bgm_info_from_detail(bgm_item: dict, subject_id: int) -> dict:
     """从 Bangumi 条目详情构造 bgm 身份订阅所需信息。"""
+    release_date = bgm_item.get("release_date") or bgm_item.get("date") or ""
     return {
         "title": bgm_item.get("title") or bgm_item.get("original_title") or "",
         "subject_id": subject_id,
         "poster_path": bgm_item.get("poster_path"),
         "total_episodes": bgm_item.get("total_episodes") or 0,
+        "year": (str(release_date)[:4] or None) if release_date else None,
     }
 
 
@@ -281,7 +283,7 @@ async def one_click_subscribe(subject_id: int, template_id: Optional[int] = None
             tmdb_id="",
             media_type="tv",
             title=title,
-            year=None,
+            year=bgm_info.get("year"),
             poster_path=bgm_info.get("poster_path"),
             season=1,
             start_episode=1,

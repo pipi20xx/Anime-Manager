@@ -204,31 +204,31 @@ class NotificationRenderer:
     def _render_sub_added(self, n: "Notification") -> str:
         d = n.data
         title = d.get("title", "")
-        year = d.get("year", "")
+        year = d.get("year") or ""
         media_type = d.get("media_type", "tv")
         category = "电影" if media_type == "movie" else "剧集"
         range_info = self._range_info(media_type, d.get("season", 1), d.get("start_episode", 1), d.get("end_episode", 0))
-        tmdb_id = d.get("tmdb_id")
+        title_line = f"{title} ({year})" if year else title
         return (
-            f"📺 <b>新增订阅：{title} ({year})</b>\n\n"
+            f"📺 <b>新增订阅：{title_line}</b>\n\n"
             f"📚 <b>类型：</b>{category}\n"
             f"{range_info}"
-            f"🆔 <b>影号：</b>{tmdb_id}\n"
+            f"🆔 <b>影号：</b>{self._id_text(d)}\n"
         )
 
     def _render_sub_deleted(self, n: "Notification") -> str:
         d = n.data
         title = d.get("title", "")
-        year = d.get("year", "")
+        year = d.get("year") or ""
         media_type = d.get("media_type", "tv")
         category = "电影" if media_type == "movie" else "剧集"
         range_info = self._range_info(media_type, d.get("season", 1), d.get("start_episode", 1), d.get("end_episode", 0))
-        tmdb_id = d.get("tmdb_id")
+        title_line = f"{title} ({year})" if year else title
         return (
-            f"🗑️ <b>已删除订阅：{title} ({year})</b>\n\n"
+            f"🗑️ <b>已删除订阅：{title_line}</b>\n\n"
             f"📚 <b>类型：</b>{category}\n"
             f"{range_info}"
-            f"🆔 <b>影号：</b>{tmdb_id}\n"
+            f"🆔 <b>影号：</b>{self._id_text(d)}\n"
         )
 
     def _render_sub_completed(self, n: "Notification") -> str:
