@@ -153,37 +153,27 @@ async def get_tmdb_tv_details(tmdb_id: str):
     """
     根据 TMDB ID 获取指定剧集的季度信息，包括每季的集数和播出日期。主要用于追剧订阅时的自动填充。
     """
-    config = ConfigManager.get_config()
-    api_key = config.get("tmdb_api_key")
-    if not api_key:
+    from recognition.data_provider.tmdb.client import TMDBProvider
+
+    provider = TMDBProvider()
+    if not provider.api_key:
         raise HTTPException(status_code=400, detail="未配置 TMDB API Key")
-    
-    proxy = ConfigManager.get_proxy("tmdb")
-    
-    import httpx
-    base_url = "https://api.themoviedb.org/3"
-    params = {"api_key": api_key, "language": "zh-CN"}
-    
-    async with httpx.AsyncClient(proxy=proxy, timeout=10) as client:
-        try:
-            resp = await client.get(f"{base_url}/tv/{tmdb_id}", params=params)
-            if resp.status_code != 200:
-                raise HTTPException(status_code=resp.status_code, detail="TMDB 详情获取失败")
-            data = resp.json()
-            return {
-                "id": data.get("id"),
-                "name": data.get("name"),
-                "seasons": [
-                    {
-                        "season_number": s.get("season_number"),
-                        "episode_count": s.get("episode_count"),
-                        "name": s.get("name"),
-                        "air_date": s.get("air_date")
-                    } for s in data.get("seasons", []) if s.get("season_number") > 0
-                ]
-            }
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
+
+    data = await provider.get_subject_raw(tmdb_id, "tv", lang="zh-CN")
+    if not data:
+        raise HTTPException(status_code=404, detail="TMDB 详情获取失败")
+    return {
+        "id": data.get("id"),
+        "name": data.get("name"),
+        "seasons": [
+            {
+                "season_number": s.get("season_number"),
+                "episode_count": s.get("episode_count"),
+                "name": s.get("name"),
+                "air_date": s.get("air_date")
+            } for s in data.get("seasons", []) if (s.get("season_number") or 0) > 0
+        ]
+    }
 
 @router.post("/api/ai/test", summary="AI 实验室：语义解析测试")
 async def test_ai_parsing(request: AiTestRequest):

@@ -288,6 +288,31 @@ class TMDBProvider:
     async def get_details(self, tmdb_id: str, media_type: str, logs: Any = None) -> Optional[Dict]:
         return await self.get_subject_details(tmdb_id, media_type, logs=logs)
 
+    async def get_subject_raw(self, tmdb_id: str, media_type: str, lang: Optional[str] = None, logs: Any = None) -> Optional[Dict]:
+        """[统一入口] 获取 TMDB 原始 subject JSON（含 seasons 等原始字段），带缓存。
+
+        - lang=None 用默认语言；传 en-US / ja-JP 等可拿多语言字段（各自独立缓存键）。
+        - 统一走 cache_engine（7 天新鲜 + 陈旧降级 + 熔断退避 + 后台刷新），
+          供渲染重定向 / AI 工具 / 订阅填季等"需要原始数据"的场景复用，
+          避免各处直接 httpx 打 api.themoviedb.org。
+        """
+        eff_lang = lang or self.language or "zh-CN"
+        cache_key = f"tmdb:rawsub:v1:{media_type}:{tmdb_id}:{eff_lang}"
+
+        async def _load() -> Optional[Dict]:
+            data, success = await self._fetch(
+                f"/{media_type}/{tmdb_id}", {"language": eff_lang}, logs=logs
+            )
+            if not success:
+                raise UpstreamError(reason="raw subject failed")
+            return data
+
+        return await _TMDB_CACHE.fetch(
+            key=cache_key, loader=_load, ttl_hours=self.cache_detail_hours,
+            tag=f"tmdb:rawsub:{tmdb_id}", logs=logs, bypass=not self.cache_enabled,
+        )
+
+
     async def get_season_episodes(self, tmdb_id: str, season_number: int, logs: Any = None) -> Dict:
         """
         获取指定季度的详细信息和剧集列表

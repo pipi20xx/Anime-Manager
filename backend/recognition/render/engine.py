@@ -1,7 +1,5 @@
 import regex as re
-import httpx
 from typing import Dict, Any, List, Optional
-from config_manager import ConfigManager
 from metadata.meta_cache import MetaCacheManager
 from ..data_provider.tmdb import TMDBClient
 
@@ -101,30 +99,23 @@ class RenderEngine:
                 logger_logs.append(f"┃  => [Mod] 命中本地元数据: {cached_meta.get('title')} (ID:{new_id})")
                 return
 
-            proxy = ConfigManager.get_proxy("tmdb")
-            async with httpx.AsyncClient(timeout=10, proxy=proxy) as client:
-                try:
-                    url = f"https://api.themoviedb.org/3/{new_type}/{new_id}"
-                    params = {"api_key": api_key, "language": "zh-CN"}
-                    req = client.build_request("GET", url, params=params)
-                    log_url = re.sub(r"api_key=[^&]+", "api_key=****", str(req.url))
-                    resp = await client.send(req)
-                    if resp.status_code == 200:
-                        item = resp.json()
-                        normalized = TMDBClient.normalize(item, media_type_hint=new_type)
-                        await MetaCacheManager.update(cache_key, normalized)
-                        data["tmdb_match"]["id"] = normalized.get("id")
-                        data["tmdb_match"]["title"] = normalized.get("title")
-                        meta["type"] = new_type
-                        if data.get("final_result"):
-                            data["final_result"]["tmdb_id"] = normalized.get("id")
-                            data["final_result"]["title"] = normalized.get("title")
-                            data["final_result"]["year"] = normalized.get("year")
-                            data["final_result"]["poster_path"] = normalized.get("poster_path")
-                            data["final_result"]["release_date"] = normalized.get("release_date")
-                        logger_logs.append(f"┃  => [Mod] TMDB重定向: GET {log_url} -> {normalized['title']}")
-                except Exception as e:
-                    logger_logs.append(f"┃  => [Error] TMDB fetch failed: {e}")
+            try:
+                item = await TMDBClient(api_key).get_subject_raw(new_id, new_type, lang="zh-CN")
+                if item:
+                    normalized = TMDBClient.normalize(item, media_type_hint=new_type)
+                    await MetaCacheManager.update(cache_key, normalized)
+                    data["tmdb_match"]["id"] = normalized.get("id")
+                    data["tmdb_match"]["title"] = normalized.get("title")
+                    meta["type"] = new_type
+                    if data.get("final_result"):
+                        data["final_result"]["tmdb_id"] = normalized.get("id")
+                        data["final_result"]["title"] = normalized.get("title")
+                        data["final_result"]["year"] = normalized.get("year")
+                        data["final_result"]["poster_path"] = normalized.get("poster_path")
+                        data["final_result"]["release_date"] = normalized.get("release_date")
+                    logger_logs.append(f"┃  => [Mod] TMDB重定向: {new_type}/{new_id} -> {normalized.get('title')}")
+            except Exception as e:
+                logger_logs.append(f"┃  => [Error] TMDB fetch failed: {e}")
 
         hints = [_rule_tmdb_hint(r) for r in rules]
         series_skipped = 0

@@ -327,9 +327,9 @@ class RecognitionAgent:
 
         calls: List[Any] = [provider.get_subject_details(tmdb_id, media_type)]
         if media_type == "tv":
-            # _fetch 内部是 params["language"] = params.get("language", "zh-CN")，显式传即覆盖
-            calls.append(provider._fetch(f"/tv/{tmdb_id}", {"language": "en-US"}))
-            calls.append(provider._fetch(f"/tv/{tmdb_id}", {"language": "ja-JP"}))
+            # 多语言季名（en/ja）走带缓存的原始入口，避免直连 TMDB
+            calls.append(provider.get_subject_raw(tmdb_id, "tv", lang="en-US"))
+            calls.append(provider.get_subject_raw(tmdb_id, "tv", lang="ja-JP"))
         results = await asyncio.gather(*calls, return_exceptions=True)
 
         data = results[0] if not isinstance(results[0], BaseException) else None
