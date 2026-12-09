@@ -39,6 +39,25 @@ const activeGroupKey = ref<string | null>(null)
 const filterText = ref('')
 const completingGroup = ref<string | null>(null)
 
+// 种子列表的分面筛选（字幕/分辨率/介质来源/视频编码/平台）
+const FACET_DEFS = [
+  { key: 'resolution', label: '分辨率' },
+  { key: 'source', label: '介质来源' },
+  { key: 'video_encode', label: '视频编码' },
+  { key: 'audio_encode', label: '音频编码' },
+  { key: 'subtitle', label: '字幕' },
+  { key: 'platform', label: '平台' },
+] as const
+type FacetKey = (typeof FACET_DEFS)[number]['key']
+const facetFilters = reactive<Record<FacetKey, string[]>>({
+  resolution: [],
+  source: [],
+  video_encode: [],
+  audio_encode: [],
+  subtitle: [],
+  platform: [],
+})
+
 const selected = ref<Set<string>>(new Set())
 const expandedKeys = ref<Set<string>>(new Set())
 const manifests = reactive<Record<string, AniBtManifest>>({})
@@ -55,6 +74,10 @@ const settings = reactive({
   tags: 'AniBT',
   manifest: true,
   episodeOffset: 0,
+  mediaType: 'tv',
+  season: 1,
+  tmdbId: '',
+  title: '',
 })
 
 function groupKey(group: AniBtGroup): string {
@@ -70,11 +93,53 @@ const activeGroupCount = computed(() => activeGroup.value?.count || 0)
 const allSeeds = computed<AniBtSeed[]>(() => groups.value.flatMap((g) => g.seeds))
 const selectedSeeds = computed<AniBtSeed[]>(() => allSeeds.value.filter((s) => selected.value.has(seedKey(s))))
 const visibleSeeds = computed<AniBtSeed[]>(() => {
-  const list = activeGroup.value?.seeds || []
+  let list = activeGroup.value?.seeds || []
   const needle = filterText.value.trim().toLowerCase()
-  if (!needle) return list
-  return list.filter((s) => (s.title || '').toLowerCase().includes(needle))
+  if (needle) list = list.filter((s) => (s.title || '').toLowerCase().includes(needle))
+  // 跨维度 AND；同维度多选按 OR（values.includes）
+  for (const def of FACET_DEFS) {
+    const values = facetFilters[def.key]
+    if (values.length) list = list.filter((s) => values.includes(String((s as any)[def.key] || '')))
+  }
+  return list
 })
+
+const hasFacetFilter = computed(() => FACET_DEFS.some((def) => facetFilters[def.key].length > 0))
+
+const facetOptions = computed(() =>
+  FACET_DEFS.map((def) => {
+    const counts = new Map<string, number>()
+    for (const seed of activeGroup.value?.seeds || []) {
+      const value = (seed as any)[def.key]
+      if (value) counts.set(String(value), (counts.get(String(value)) || 0) + 1)
+    }
+    const options = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([value, count]) => ({ value, count }))
+    return { key: def.key, label: def.label, options }
+  }).filter((facet) => facet.options.length > 0),
+)
+
+const facetChips = computed(() =>
+  facetOptions.value.flatMap((facet) =>
+    facet.options.map((opt) => ({ key: facet.key, value: opt.value, count: opt.count })),
+  ),
+)
+
+function isFacetActive(key: FacetKey, value: string): boolean {
+  return facetFilters[key].includes(value)
+}
+
+function toggleFacet(key: FacetKey, value: string) {
+  const values = facetFilters[key]
+  const idx = values.indexOf(value)
+  if (idx >= 0) values.splice(idx, 1)
+  else values.push(value)
+}
+
+function clearFacets() {
+  for (const def of FACET_DEFS) facetFilters[def.key] = []
+}
 
 async function loadSeeds() {
   loading.value = true
@@ -107,11 +172,13 @@ async function loadClients() {
 function enterGroup(group: AniBtGroup) {
   activeGroupKey.value = groupKey(group)
   filterText.value = ''
+  clearFacets()
 }
 
 function backToGroups() {
   activeGroupKey.value = null
   filterText.value = ''
+  clearFacets()
 }
 
 async function completeGroup(group: AniBtGroup) {
@@ -195,6 +262,12 @@ function toggleExpand(seed: AniBtSeed) {
 
 function goStep2() {
   if (!selectedSeeds.value.length) return
+  // 默认名称取首个所选种子的番剧名（站点 animeTitle），允许用户改写
+  if (!settings.title) {
+    const first = selectedSeeds.value[0]
+    settings.title =
+      (first?.facts?.title as string) || (first?.facts?.bgm_title as string) || first?.title || ''
+  }
   // 进入第 2 步不预先下载任何种子：预览只展示已在第 1 步解析出的事实，
   // 文件清单由用户在需要时点“加载文件清单”按需获取，避免浪费接口/流量。
   step.value = 2
@@ -218,6 +291,10 @@ async function submit() {
       tags: settings.tags || undefined,
       manifest: settings.manifest,
       episode_offset: settings.episodeOffset || 0,
+      title: settings.title || undefined,
+      media_type: settings.mediaType,
+      season: settings.season,
+      tmdb_id: settings.tmdbId || undefined,
       seeds: selectedSeeds.value.map((s) => ({
         link: s.link,
         fallback_link: s.fallback_link || null,
@@ -275,15 +352,6 @@ onMounted(() => {
     <template v-if="step === 1">
       <v-card v-if="!activeGroup" class="filter-bar glass-card mb-4 pa-3" flat>
         <div class="d-flex align-center ga-3 flex-wrap">
-          <v-text-field
-            v-model="filterText"
-            density="compact"
-            variant="outlined"
-            hide-details
-            prepend-inner-icon="mdi-magnify"
-            placeholder="筛选种子标题关键词"
-            style="max-width: 360px"
-          />
           <v-chip size="small" variant="tonal">共 {{ groups.length }} 个制作组 / {{ allSeeds.length }} 个种子</v-chip>
           <v-chip v-if="truncated" size="small" variant="tonal" color="warning" prepend-icon="mdi-alert-outline">
             可能被站点上限截断，可点「拼接获取完整数据」补全
@@ -354,13 +422,40 @@ onMounted(() => {
               variant="outlined"
               hide-details
               prepend-inner-icon="mdi-magnify"
-              placeholder="筛选种子标题关键词"
+              placeholder="标题关键词"
               style="max-width: 360px"
             />
             <v-chip size="small" variant="tonal">已选 {{ selectedSeeds.length }}</v-chip>
             <v-spacer />
             <v-btn size="small" variant="text" @click="selectAllVisible">全选</v-btn>
             <v-btn size="small" variant="text" @click="clearSelection">清空</v-btn>
+          </div>
+        </v-card>
+
+        <!-- 分面筛选：所有标签平铺一行，点选即筛选 -->
+        <v-card v-if="facetChips.length" class="filter-bar glass-card mb-3 pa-2" flat>
+          <div class="d-flex align-center ga-1 flex-wrap">
+            <v-icon size="18" class="mx-1">mdi-filter-variant</v-icon>
+            <v-chip
+              v-for="chip in facetChips"
+              :key="chip.key + ':' + chip.value"
+              size="small"
+              class="cursor-pointer"
+              :color="isFacetActive(chip.key, chip.value) ? 'primary' : undefined"
+              :variant="isFacetActive(chip.key, chip.value) ? 'flat' : 'outlined'"
+              @click="toggleFacet(chip.key, chip.value)"
+            >
+              {{ chip.value }}<span class="ml-1">({{ chip.count }})</span>
+            </v-chip>
+            <v-btn
+              v-if="hasFacetFilter"
+              size="x-small"
+              variant="text"
+              prepend-icon="mdi-filter-remove-outline"
+              @click="clearFacets"
+            >
+              清除
+            </v-btn>
           </div>
         </v-card>
 
@@ -399,6 +494,7 @@ onMounted(() => {
               :loading="!!expandLoading[seedKey(seed)]"
               :error="expandErrors[seedKey(seed)]"
               :result="results[seedKey(seed)]"
+              :offset="settings.episodeOffset"
               @retry="expandSeed(seed)"
             />
           </div>
@@ -414,6 +510,10 @@ onMounted(() => {
               v-model:tags="settings.tags"
               v-model:manifest="settings.manifest"
               v-model:episode-offset="settings.episodeOffset"
+              v-model:media-type="settings.mediaType"
+              v-model:season="settings.season"
+              v-model:tmdb-id="settings.tmdbId"
+              v-model:title="settings.title"
             />
           </div>
         </v-col>

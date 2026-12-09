@@ -33,4 +33,9 @@ class DownloadRequest(BaseModel):
     # 种子清单模式：默认开启，写入 torrent_manifest 供整理复用识别事实
     manifest: bool = Field(default=True)
     episode_offset: Optional[int] = Field(default=0)
+    # 识别锁定（可选）：覆盖站点事实，写入种子清单以锁定 名称/TMDB 身份/类型/季度
+    title: Optional[str] = None
+    media_type: Optional[str] = None  # tv / movie
+    season: Optional[int] = None
+    tmdb_id: Optional[str] = None
     seeds: List[SeedItem] = Field(default_factory=list)

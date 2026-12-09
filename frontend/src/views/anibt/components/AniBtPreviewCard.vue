@@ -1,22 +1,36 @@
 <script setup lang="ts">
 /** 第 2 步预览卡片：展示识别事实；文件清单按需加载（不自动下载种子）。 */
+import { computed } from 'vue'
 import type { AniBtDownloadResult, AniBtManifest, AniBtSeed } from '@/api/anibt'
 import { formatBytes, formatDate } from '../format'
 
 defineOptions({ name: 'AniBtPreviewCard' })
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   seed: AniBtSeed
   manifest?: AniBtManifest
   loading?: boolean
   error?: string
   result?: AniBtDownloadResult
+  offset?: number
 }>(), {
   loading: false,
   error: '',
+  offset: 0,
 })
 
 defineEmits<{ (e: 'retry'): void }>()
+
+/** 集数偏移后的实际集号（合集/无数字集号不计算）；offset 为 0 时不显示。 */
+const resultEpisode = computed<number | null>(() => {
+  if (props.seed.is_batch) return null
+  const raw = props.seed.episode
+  if (raw === null || raw === undefined || String(raw).trim() === '') return null
+  const num = Number(raw)
+  if (!Number.isFinite(num)) return null
+  const off = props.offset || 0
+  return off === 0 ? null : num + off
+})
 </script>
 
 <template>
@@ -35,6 +49,7 @@ defineEmits<{ (e: 'retry'): void }>()
       <div class="d-flex flex-wrap ga-1">
         <v-chip size="x-small" color="primary" variant="tonal">
           {{ seed.is_batch ? `合集 ${seed.episode || ''}` : `E${seed.episode ?? '?'}` }}
+          <template v-if="resultEpisode !== null"> → E{{ resultEpisode }}</template>
         </v-chip>
         <v-chip v-if="seed.resolution" size="x-small" variant="tonal" color="info">{{ seed.resolution }}</v-chip>
         <v-chip v-if="seed.subtitle" size="x-small" variant="tonal">{{ seed.subtitle }}</v-chip>

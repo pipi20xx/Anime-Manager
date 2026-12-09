@@ -13,6 +13,30 @@ from rss_core.matcher import Matcher
 logger = logging.getLogger(__name__)
 
 
+def _apply_overrides(facts: Dict[str, Any], req) -> Dict[str, Any]:
+    """把用户在最后一步设置的识别锁定（TMDB ID / 类型 / 季度）覆盖进站点事实。
+
+    种子清单会随之写入 tmdb_id/season/media_type，整理时即可锁定 TMDB 身份重命名。
+    """
+    out = dict(facts)
+    title = (getattr(req, "title", None) or "").strip()
+    if title:
+        out["title"] = title
+    tmdb_id = (getattr(req, "tmdb_id", None) or "").strip()
+    if tmdb_id:
+        out["tmdb_id"] = tmdb_id
+    media_type = (getattr(req, "media_type", None) or "").strip()
+    if media_type in ("tv", "movie"):
+        out["media_type"] = media_type
+    season = getattr(req, "season", None)
+    if season is not None:
+        try:
+            out["season"] = int(season)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
 def _apply_offset(facts: Dict[str, Any], offset: Optional[int]) -> Dict[str, Any]:
     """按集数偏移调整单集集号（合集/无集号不处理）。"""
     if not offset:
@@ -77,7 +101,7 @@ async def download_seeds(bgm_id: int, req, task_id: Optional[str] = None) -> Lis
     results: List[Dict[str, Any]] = []
 
     for item in req.seeds or []:
-        facts = _apply_offset(dict(item.facts or {}), req.episode_offset)
+        facts = _apply_offset(_apply_overrides(dict(item.facts or {}), req), req.episode_offset)
         entry = {
             "title": item.title,
             "link": item.link,

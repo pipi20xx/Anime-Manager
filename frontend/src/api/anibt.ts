@@ -76,6 +76,10 @@ export interface AniBtDownloadRequest {
   tags?: string
   manifest?: boolean
   episode_offset?: number
+  title?: string
+  media_type?: string
+  season?: number
+  tmdb_id?: string
   seeds: AniBtDownloadItem[]
 }
 

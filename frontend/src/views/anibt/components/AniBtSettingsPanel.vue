@@ -25,6 +25,24 @@ const category = defineModel<string>('category', { default: '' })
 const tags = defineModel<string>('tags', { default: '' })
 const manifest = defineModel<boolean>('manifest', { default: true })
 const episodeOffset = defineModel<number>('episodeOffset', { default: 0 })
+const mediaType = defineModel<string>('mediaType', { default: 'tv' })
+const season = defineModel<number>('season', { default: 1 })
+const tmdbId = defineModel<string>('tmdbId', { default: '' })
+const title = defineModel<string>('title', { default: '' })
+
+const mediaTypeItems = [
+  { title: '剧集', value: 'tv' },
+  { title: '电影', value: 'movie' },
+]
+
+function onSeasonInput(value: string) {
+  const num = Number(value)
+  season.value = Number.isFinite(num) ? Math.trunc(num) : 0
+}
+
+function onMediaTypeChange(value: string) {
+  mediaType.value = value
+}
 
 const clientItems = computed(() =>
   props.clients.map((c) => ({ title: `${c.name}（${c.type || 'qbittorrent'}）`, value: c.id })),
@@ -74,6 +92,47 @@ function onOffsetInput(value: string) {
         <v-text-field v-model="category" label="分类" variant="outlined" density="compact" hide-details />
         <v-text-field v-model="tags" label="标签" variant="outlined" density="compact" hide-details />
       </div>
+
+      <v-text-field
+        v-model="title"
+        label="名称（入库标题，可修改）"
+        variant="outlined"
+        density="compact"
+        hide-details
+      />
+
+      <v-divider />
+
+      <div class="text-caption font-weight-medium">识别锁定（可选）</div>
+
+      <div class="d-flex ga-2">
+        <v-select
+          :model-value="mediaType"
+          :items="mediaTypeItems"
+          label="类型"
+          variant="outlined"
+          density="compact"
+          hide-details
+          @update:model-value="onMediaTypeChange"
+        />
+        <v-text-field
+          :model-value="String(season)"
+          type="number"
+          label="季度"
+          variant="outlined"
+          density="compact"
+          hide-details
+          @update:model-value="onSeasonInput"
+        />
+      </div>
+
+      <v-text-field
+        v-model="tmdbId"
+        label="TMDB ID（留空则沿用站点 BGM 身份）"
+        variant="outlined"
+        density="compact"
+        hide-details
+      />
 
       <v-text-field
         :model-value="String(episodeOffset)"
