@@ -545,7 +545,7 @@ onUnmounted(() => {
             </div>
 
             <div class="text-caption text-medium-emphasis mb-1">原始 payload（重试时使用）</div>
-            <pre class="mono-box">{{ payloadText }}</pre>
+            <pre class="mono-box we-payload-full">{{ payloadText }}</pre>
 
             <div class="d-flex ga-2 mt-3 text-caption text-medium-emphasis flex-wrap">
               <span>首次到达: {{ formatTime(selectedEvent.first_seen_at) }}</span>
@@ -605,8 +605,12 @@ onUnmounted(() => {
   font-family: monospace;
   font-size: 12px;
   padding: 8px 10px;
-  max-height: 220px;
-  overflow-y: auto;
+}
+
+/* 详情弹窗自身已可滚动：payload / 执行日志按内容完整显示，不再内部滚动 */
+.we-payload-full {
+  max-height: none;
+  overflow: visible;
 }
 
 /* 日志行结构已统一为全局 .log-rows__* 系列（styles/cards.css，与 TaskHistoryView 共用） */

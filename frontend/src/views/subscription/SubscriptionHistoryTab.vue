@@ -256,65 +256,64 @@ defineExpose({ fetchHistory, fetchStats })
       >{{ eventMeta(String(type)).label }} {{ cnt }}</v-chip>
     </div>
 
-    <v-skeleton-loader v-if="loading" type="table" />
-    <v-table v-else density="compact" class="rounded-lg history-table">
-      <thead>
-        <tr>
-          <th style="width: 150px">时间</th>
-          <th>番剧</th>
-          <th style="width: 110px">季集</th>
-          <th style="width: 110px">类型</th>
-          <th style="width: 120px">规格</th>
-          <th style="width: 90px">质量分</th>
-          <th style="width: 110px">种子</th>
-          <th style="width: 110px">来源</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="row in rows" :key="row.id" class="cursor-pointer" @click="openDetail(row)">
-          <td><span class="text-caption">{{ fmtTime(row.event_at) }}</span></td>
-          <td>
-            <div class="d-flex align-center ga-2">
-              <v-avatar v-if="row.poster_path" size="34" rounded>
-                <v-img :src="getImg(row.poster_path)" cover />
-              </v-avatar>
-              <div class="min-width-0">
-                <div class="text-truncate" style="max-width: 320px" :title="row.release_title || row.anime_title || ''">
-                  {{ row.anime_title || row.release_title || '-' }}
-                </div>
-                <div v-if="row.release_title && row.release_title !== row.anime_title" class="text-caption text-medium-emphasis text-truncate" style="max-width: 320px">
-                  {{ row.release_title }}
-                </div>
+    <v-skeleton-loader v-if="loading" type="list-item@4" />
+    <div v-else-if="rows.length" class="sub-history-list">
+      <v-card
+        v-for="row in rows" :key="row.id"
+        class="org-history-item glass-card mb-3 pa-4 cursor-pointer"
+        @click="openDetail(row)"
+      >
+        <!-- 头部：海报 + 番剧名 + 类型 + 季集 + 时间 -->
+        <div class="d-flex align-start justify-space-between ga-3">
+          <div class="d-flex align-center ga-3 flex-grow-1 min-width-0">
+            <v-avatar v-if="row.poster_path" size="52" rounded class="flex-shrink-0">
+              <v-img :src="getImg(row.poster_path)" cover />
+            </v-avatar>
+            <div class="min-width-0">
+              <div class="d-flex align-center ga-2 flex-wrap">
+                <span class="text-subtitle-1 font-weight-bold text-truncate">{{ row.anime_title || row.release_title || '-' }}</span>
+                <v-chip size="x-small" variant="tonal" :color="eventMeta(row.event_type).color" label>
+                  <v-icon start size="12">{{ eventMeta(row.event_type).icon }}</v-icon>{{ eventMeta(row.event_type).label }}
+                </v-chip>
               </div>
+              <div
+                v-if="row.release_title && row.release_title !== row.anime_title"
+                class="text-caption text-medium-emphasis text-truncate mt-1"
+                :title="row.release_title"
+              >{{ row.release_title }}</div>
             </div>
-          </td>
-          <td><span class="text-caption">{{ seasonEpisode(row) }}</span></td>
-          <td>
-            <v-chip size="x-small" variant="tonal" :color="eventMeta(row.event_type).color" label>
-              <v-icon start size="12">{{ eventMeta(row.event_type).icon }}</v-icon>{{ eventMeta(row.event_type).label }}
-            </v-chip>
-          </td>
-          <td><span class="text-caption">{{ [row.resolution, row.team].filter(Boolean).join(' · ') || '-' }}</span></td>
-          <td><span class="text-caption">{{ row.quality_score ?? 0 }}</span></td>
-          <td>
-            <template v-if="row.info_hash">
-              <span class="text-caption" :title="row.info_hash">{{ shortHash(row.info_hash) }}</span>
-              <div v-if="row.torrent_size" class="text-caption text-medium-emphasis">{{ fmtSize(row.torrent_size) }}</div>
-            </template>
-            <span v-else class="text-caption text-medium-emphasis">-</span>
-          </td>
-          <td><span class="text-caption">{{ TRIGGER_LABEL[row.trigger || ''] || row.trigger || '-' }}</span></td>
-        </tr>
-        <tr v-if="!rows.length">
-          <td colspan="8">
-            <div class="text-center pa-8 text-medium-emphasis">
-              <v-icon size="40" class="mb-2">mdi-history</v-icon>
-              <div>暂无订阅历史</div>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </v-table>
+          </div>
+          <div class="d-flex align-center ga-2 flex-shrink-0">
+            <v-chip size="small" variant="tonal" label>{{ seasonEpisode(row) }}</v-chip>
+            <span class="text-caption text-medium-emphasis">{{ fmtTime(row.event_at) }}</span>
+          </div>
+        </div>
+
+        <!-- 规格/来源信息 -->
+        <div class="d-flex ga-2 flex-wrap align-center mt-3">
+          <v-chip v-if="row.resolution" size="x-small" variant="tonal" color="primary" label>{{ row.resolution }}</v-chip>
+          <v-chip v-if="row.team" size="x-small" variant="tonal" label>{{ row.team }}</v-chip>
+          <v-chip v-if="row.source" size="x-small" variant="tonal" label>{{ row.source }}</v-chip>
+          <v-chip v-if="row.subtitle" size="x-small" variant="tonal" color="secondary" label>{{ row.subtitle }}</v-chip>
+          <v-chip v-if="row.quality_score" size="x-small" variant="tonal" color="brown" label>分 {{ row.quality_score }}</v-chip>
+          <v-chip v-if="row.info_hash" size="x-small" variant="tonal" label :title="row.info_hash">
+            <v-icon start size="12">mdi-fingerprint</v-icon>{{ shortHash(row.info_hash) }}<span v-if="row.torrent_size"> · {{ fmtSize(row.torrent_size) }}</span>
+          </v-chip>
+          <v-chip size="x-small" variant="tonal" color="grey" label>{{ TRIGGER_LABEL[row.trigger || ''] || row.trigger || '-' }}</v-chip>
+          <v-chip v-if="row.subscription_title" size="x-small" variant="tonal" color="info" label>{{ row.subscription_title }}</v-chip>
+        </div>
+
+        <!-- 操作 -->
+        <div class="d-flex align-center justify-end ga-1 mt-3">
+          <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-information-outline" @click.stop="openDetail(row)">详情</v-btn>
+          <v-btn size="small" variant="tonal" color="info" prepend-icon="mdi-timeline-clock-outline" @click.stop="openTimeline(row)">时间线</v-btn>
+        </div>
+      </v-card>
+    </div>
+    <div v-else class="text-center pa-8 text-medium-emphasis">
+      <v-icon size="40" class="mb-2">mdi-history</v-icon>
+      <div>暂无订阅历史</div>
+    </div>
 
     <div v-if="total > limit" class="d-flex justify-center mt-3">
       <v-pagination v-model="page" :length="pageCount" density="compact" total-visible="7" />
@@ -397,10 +396,7 @@ defineExpose({ fetchHistory, fetchStats })
 </template>
 
 <style scoped>
-.history-table :deep(tbody tr:hover) { background-color: rgba(var(--v-theme-primary), 0.04); }
 .history-snapshot {
-  max-height: 220px;
-  overflow: auto;
   background: rgba(var(--v-theme-on-surface), 0.04);
   border-radius: 8px;
   padding: 8px;
