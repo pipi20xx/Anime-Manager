@@ -322,25 +322,39 @@ class BangumiSeasonChain:
         }
 
         import hashlib
-        from metadata.meta_cache import MetaCacheManager
+        from recognition.data_provider.bangumi.cache_layer import cached_fetch, UpstreamError
 
         provider = self._provider()
         cache_key = "bangumi:seasonsplit:search:" + hashlib.md5(
             f"{keyword}|{start}|{end}".encode("utf-8")
         ).hexdigest()
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached is not None:
-            return cached
 
-        data = await provider._fetch(
-            "POST", f"{provider.BASE_URL}/v0/search/subjects", logs=self._sink(), json=body
+        async def _load() -> Optional[list]:
+            try:
+                data = await provider._fetch(
+                    "POST", f"{provider.BASE_URL}/v0/search/subjects",
+                    logs=self._sink(), json=body, raise_on_error=True,
+                )
+            except UpstreamError:
+                raise
+            except Exception as e:
+                raise UpstreamError(reason=str(e))
+            if data is None:
+                return None
+            items = (data or {}).get("data")
+            if not isinstance(items, list):
+                # 结构异常按上游故障处理，避免把坏数据写进缓存
+                raise UpstreamError(reason="Bangumi 搜索响应 data 字段格式错误")
+            return [item for item in items if isinstance(item, dict)]
+
+        res = await cached_fetch(
+            key=cache_key,
+            loader=_load,
+            ttl_hours=24,
+            tag="seasonsplit:search",
+            logs=self._sink(),
         )
-        items = (data or {}).get("data")
-        if not isinstance(items, list):
-            raise ValueError("Bangumi 搜索响应 data 字段格式错误")
-        result = [item for item in items if isinstance(item, dict)]
-        await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=24)
-        return result
+        return res if res is not None else []
 
     @staticmethod
     def extract_season_number(name_cn: str, name: str) -> int:
@@ -397,10 +411,26 @@ class BangumiSeasonChain:
             self.log("INFO", "Bangumi 系列仅一个条目，不进行拆分")
             return None
 
+        from recognition.data_provider.bangumi.cache_layer import cached_fetch, UpstreamError
+
+        async def _load_subject(sid: int):
+            try:
+                return await provider._fetch_subject_raw(int(sid), logs=self._sink(), strict=True)
+            except UpstreamError:
+                raise
+            except Exception as e:
+                raise UpstreamError(reason=str(e))
+
         bgm_seasons: dict = {}
         for sid in sids:
             try:
-                d = await provider._fetch_subject_raw(int(sid), logs=self._sink())
+                d = await cached_fetch(
+                    key=f"bangumi:seasonsplit:subject:{int(sid)}",
+                    loader=lambda sid=sid: _load_subject(int(sid)),
+                    ttl_hours=24 * 7,
+                    tag=f"seasonsplit:subject:{int(sid)}",
+                    logs=self._sink(),
+                )
             except Exception as e:
                 self.log("ERROR", f"获取 Bangumi ID {sid} 详情失败: {e}")
                 continue

@@ -205,6 +205,41 @@ class MetaCacheManager:
                 await db.save(new_item, audit=False)
 
     @staticmethod
+    async def get_discover_cache_entry(key: str) -> Optional[Dict[str, Any]]:
+        """读取缓存条目原始信息，**忽略是否过期**（供降级/陈旧判断使用）。
+
+        返回 {"content", "expire_at", "updated_at", "fresh"}；不存在返回 None。
+        - fresh=True  表示仍在新 TTL 内（L1 或 DB）。
+        - fresh=False 表示已过期但行还在，可作为降级兜底。
+        本方法不会删除或修改过期行。
+        """
+        now = datetime.now()
+
+        # 1. L1 内存命中且未过期 → 视为新鲜
+        if key in _L1_CACHE:
+            data, expire_at = _L1_CACHE[key]
+            if expire_at > now:
+                return {"content": data, "expire_at": expire_at, "updated_at": None, "fresh": True}
+            del _L1_CACHE[key]
+
+        # 2. 查数据库（不论是否过期都返回）
+        async with db.session_scope():
+            stmt = select(DiscoverCache).where(DiscoverCache.key == key)
+            item = await db.first(DiscoverCache, stmt)
+            if not item:
+                return None
+            is_fresh = item.expire_at > now
+            if is_fresh:
+                # 命中新鲜行 → 回填 L1（5 分钟微缓存）
+                _L1_CACHE[key] = (item.content, now + timedelta(minutes=5))
+            return {
+                "content": item.content,
+                "expire_at": item.expire_at,
+                "updated_at": item.updated_at,
+                "fresh": is_fresh,
+            }
+
+    @staticmethod
     async def get_fingerprint(fingerprint: str) -> Optional[Dict[str, Any]]:
         async with db.session_scope():
             stmt = select(SeriesFingerprint).where(SeriesFingerprint.fingerprint == fingerprint)

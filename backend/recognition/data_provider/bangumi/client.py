@@ -4,6 +4,7 @@ import datetime
 from typing import List, Optional, Dict, Any, Tuple
 from config_manager import ConfigManager
 from metadata.meta_cache import MetaCacheManager
+from .cache_layer import cached_fetch, UpstreamError
 from recognition_engine.bgm_matcher.logic import BangumiMatcher
 from recognition_engine.tmdb_matcher.logic import TMDBMatcher
 from logger import log_audit
@@ -24,7 +25,13 @@ class BangumiProvider:
         return h
 
     @staticmethod
-    async def _fetch(method: str, url: str, logs: Any = None, params: dict = None, json: dict = None) -> Optional[Any]:
+    async def _fetch(method: str, url: str, logs: Any = None, params: dict = None, json: dict = None, raise_on_error: bool = False) -> Optional[Any]:
+        """
+        统一的底层 HTTP 请求。
+        :param raise_on_error: True 时，服务级故障（网络/超时/5xx/429）抛 UpstreamError，
+                               供缓存层触发熔断与降级；False 时一律返回 None（保持旧行为）。
+                               404 等"条目不存在"始终返回 None，不算服务故障。
+        """
         def _log(msg):
             if hasattr(logs, "log"): logs.log(msg)
             elif isinstance(logs, list): logs.append(msg)
@@ -51,8 +58,15 @@ class BangumiProvider:
                 
                 if resp.status_code == 200: return resp.json()
                 _log(f"┃   ❌ BGM HTTP {resp.status_code}")
+                # 5xx / 429 视为服务级故障；其余非 200（如 404）当作"条目不存在"软失败
+                if raise_on_error and (resp.status_code == 429 or resp.status_code >= 500):
+                    raise UpstreamError(status=resp.status_code, reason=f"HTTP {resp.status_code}")
+            except UpstreamError:
+                raise
             except Exception as e:
                 _log(f"┃   ❌ BGM Network Error: {e}")
+                if raise_on_error:
+                    raise UpstreamError(reason=str(e))
         return None
 
     @staticmethod
@@ -84,7 +98,7 @@ class BangumiProvider:
         return f"/api/system/bgm_img?url={quote(url)}"
 
     @staticmethod
-    async def _fetch_subject_raw(subject_id: int, logs: Any = None) -> Optional[Dict]:
+    async def _fetch_subject_raw(subject_id: int, logs: Any = None, strict: bool = False) -> Optional[Dict]:
         """
         [统一入口] 获取 /v0/subjects/{subject_id} 的原始响应。
         所有请求该 API 的地方都应走这里，统一处理完结番剧长缓存。
@@ -110,18 +124,18 @@ class BangumiProvider:
                 return raw_cache.subject_data
 
             data = await BangumiProvider._fetch(
-                "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}", logs=logs
+                "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}", logs=logs, raise_on_error=strict
             )
             if data:
                 await bangumi_data_service.save_raw_cache(subject_id, subject_data=data)
             return data
 
         return await BangumiProvider._fetch(
-            "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}", logs=logs
+            "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}", logs=logs, raise_on_error=strict
         )
 
     @staticmethod
-    async def _fetch_episodes_raw(subject_id: int, logs: Any = None, episode_type: int = 0) -> Optional[Dict]:
+    async def _fetch_episodes_raw(subject_id: int, logs: Any = None, episode_type: int = 0, strict: bool = False) -> Optional[Dict]:
         """
         [统一入口] 获取 /v0/episodes 的原始响应。
         所有请求该 API 的地方都应走这里，统一处理完结番剧长缓存。
@@ -143,18 +157,18 @@ class BangumiProvider:
                 return raw_cache.episodes_data
 
             data = await BangumiProvider._fetch(
-                "GET", f"{BangumiProvider.BASE_URL}/v0/episodes", logs=logs, params=params
+                "GET", f"{BangumiProvider.BASE_URL}/v0/episodes", logs=logs, params=params, raise_on_error=strict
             )
             if data:
                 await bangumi_data_service.save_raw_cache(subject_id, episodes_data=data)
             return data
 
         return await BangumiProvider._fetch(
-            "GET", f"{BangumiProvider.BASE_URL}/v0/episodes", logs=logs, params=params
+            "GET", f"{BangumiProvider.BASE_URL}/v0/episodes", logs=logs, params=params, raise_on_error=strict
         )
 
     @staticmethod
-    async def _fetch_characters_raw(subject_id: int, logs: Any = None) -> Optional[Dict]:
+    async def _fetch_characters_raw(subject_id: int, logs: Any = None, strict: bool = False) -> Optional[Dict]:
         """
         [统一入口] 获取 /v0/subjects/{subject_id}/characters 的原始响应。
         所有请求该 API 的地方都应走这里，统一处理完结番剧长缓存。
@@ -174,42 +188,24 @@ class BangumiProvider:
                 return raw_cache.characters_data
 
             data = await BangumiProvider._fetch(
-                "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}/characters", logs=logs
+                "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}/characters", logs=logs, raise_on_error=strict
             )
             if data:
                 await bangumi_data_service.save_raw_cache(subject_id, characters_data=data)
             return data
 
         return await BangumiProvider._fetch(
-            "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}/characters", logs=logs
+            "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}/characters", logs=logs, raise_on_error=strict
         )
 
     @staticmethod
-    async def discover(params: Dict[str, Any], logs: Any = None) -> Dict:
+    async def _discover_load(params: Dict[str, Any], logs: Any, page: int, limit: int) -> Optional[Dict]:
         """
-        Bangumi 发现/搜索接口 (模拟 Discover)
+        discover 的实际取数 + 加工 loader（供 cache_layer 调用）。
         Hybrid Mode:
         - 无筛选/纯浏览: 使用 GET /v0/subjects (支持精准 Rank/Date 排序)
         - 有筛选: 使用 POST /v0/search/subjects (支持多维过滤)
         """
-        # 0. 尝试读取缓存
-        import hashlib
-        import json
-        
-        # 生成缓存键 (过滤掉无关参数如 timestamp)
-        cache_params = {k: v for k, v in params.items() if v is not None}
-        param_str = json.dumps(cache_params, sort_keys=True)
-        param_hash = hashlib.md5(param_str.encode()).hexdigest()
-        cache_key = f"bangumi:discover:{param_hash}"
-        
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached:
-            if logs: 
-                msg = f"┃ [BGM] ⚡️ 本地缓存命中 (Discover)"
-                if hasattr(logs, "log"): logs.log(msg)
-                elif isinstance(logs, list): logs.append(msg)
-            return cached
-
         # 1. 检测是否有“高级筛选” (API v0 subjects 仅支持 type/sort/limit/offset)
         has_complex_filters = False
         complex_keys = ["with_genres", "subtype", "source", "region", "audience", "year", "rank_range", "keyword"]
@@ -217,9 +213,7 @@ class BangumiProvider:
             if params.get(k):
                 has_complex_filters = True
                 break
-        
-        page = int(params.get("page", 1))
-        limit = 50
+
         offset = (page - 1) * limit
         sort_by = params.get("sort_by")
 
@@ -242,7 +236,7 @@ class BangumiProvider:
             url = f"{BangumiProvider.BASE_URL}/v0/subjects"
             if logs: print(f"BGM Browse: {url} params={browse_params}")
             
-            data = await BangumiProvider._fetch("GET", url, logs=logs, params=browse_params)
+            data = await BangumiProvider._fetch("GET", url, logs=logs, params=browse_params, raise_on_error=True)
             
         # === 模式 B: 高级搜索 (POST /v0/search/subjects) ===
         else:
@@ -295,9 +289,12 @@ class BangumiProvider:
             url = f"{BangumiProvider.BASE_URL}/v0/search/subjects?limit={limit}&offset={offset}"
             if logs: print(f"BGM Search: {url} payload={payload}")
             
-            data = await BangumiProvider._fetch("POST", url, logs=logs, json=payload)
+            data = await BangumiProvider._fetch("POST", url, logs=logs, json=payload, raise_on_error=True)
 
         # === 通用结果处理 ===
+        if data is None:
+            return None
+
         results = []
         total = 0
         if data:
@@ -341,68 +338,102 @@ class BangumiProvider:
             "total_pages": (total + limit - 1) // limit,
             "total_results": total
         }
-        
-        # 写入缓存 (第一页24小时, 其他页面6小时)
-        cache_hours = 24 if page == 1 else 6
-        await MetaCacheManager.set_discover_cache(cache_key, final_result, expire_hours=cache_hours)
-        
         return final_result
+
+    @staticmethod
+    async def discover(params: Dict[str, Any], logs: Any = None) -> Dict:
+        """
+        Bangumi 发现/搜索接口 (模拟 Discover)。统一走 cache_layer：
+        第一页 24h / 其余 6h 新鲜期 + 陈旧降级 + 熔断退避 + 后台刷新。
+        """
+        import hashlib
+        import json
+
+        cache_params = {k: v for k, v in params.items() if v is not None}
+        param_hash = hashlib.md5(json.dumps(cache_params, sort_keys=True).encode()).hexdigest()
+        cache_key = f"bangumi:discover:{param_hash}"
+
+        page = int(params.get("page", 1))
+        limit = 50
+        cache_hours = 24 if page == 1 else 6
+
+        res = await cached_fetch(
+            key=cache_key,
+            loader=lambda: BangumiProvider._discover_load(params, logs, page, limit),
+            ttl_hours=cache_hours,
+            tag="discover",
+            logs=logs,
+        )
+        return res if res is not None else {"results": [], "total_pages": 0, "total_results": 0}
 
     @staticmethod
     async def get_calendar(logs: Any = None) -> Dict:
         """
         获取每日放送表 (带缓存)
         数据来源：BGM 官方 /calendar API，按周一到周日分组。
+        统一走 cache_layer：24h 新鲜 + 陈旧降级 + 熔断退避 + 后台刷新。
         """
         cache_key = "bangumi:calendar"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached:
+
+        def _decorate(c) -> None:
+            # 每次请求按"今天"重算 is_today（缓存里的日期是旧的）
             today_idx = datetime.datetime.today().weekday() + 1
-            for day in cached.get("data", []):
+            for day in c.get("data", []):
                 day["is_today"] = day.get("weekday", {}).get("id") == today_idx
-            return cached
 
-        data = await BangumiProvider._fetch("GET", f"{BangumiProvider.BASE_URL}/calendar", logs=logs)
-        if not data: return {"data": []}
+        async def _load() -> Optional[Dict]:
+            data = await BangumiProvider._fetch(
+                "GET", f"{BangumiProvider.BASE_URL}/calendar", logs=logs, raise_on_error=True
+            )
+            if not data:
+                return None
 
-        # 批量查询播出时间（基于 bangumi_data_item 表，按 TZ 环境变量转换）
-        all_bgm_ids = []
-        for day_item in data:
-            for i in day_item.get('items', []):
-                if i.get('id'):
-                    all_bgm_ids.append(i['id'])
-        from .service import bangumi_data_service
-        broadcast_map = await bangumi_data_service.get_broadcast_times(all_bgm_ids)
+            # 批量查询播出时间（基于 bangumi_data_item 表，按 TZ 环境变量转换）
+            all_bgm_ids = []
+            for day_item in data:
+                for i in day_item.get('items', []):
+                    if i.get('id'):
+                        all_bgm_ids.append(i['id'])
+            from .service import bangumi_data_service
+            broadcast_map = await bangumi_data_service.get_broadcast_times(all_bgm_ids)
 
-        today_idx = datetime.datetime.today().weekday() + 1
-        result = []
-        for day_item in data:
-            weekday_obj = day_item.get('weekday', {})
-            items = day_item.get('items', [])
-            norm_items = []
-            for i in items:
-                images = i.get('images') or {}
-                raw_img = images.get('large') or images.get('common') or images.get('medium') or ''
-                img_url = BangumiProvider._proxy_img(raw_img)
+            today_idx = datetime.datetime.today().weekday() + 1
+            result = []
+            for day_item in data:
+                weekday_obj = day_item.get('weekday', {})
+                items = day_item.get('items', [])
+                norm_items = []
+                for i in items:
+                    images = i.get('images') or {}
+                    raw_img = images.get('large') or images.get('common') or images.get('medium') or ''
+                    img_url = BangumiProvider._proxy_img(raw_img)
 
-                bgm_id = i.get('id')
-                norm_items.append({
-                    "id": bgm_id,
-                    "title": i.get('name_cn') or i.get('name'),
-                    "original_title": i.get('name'),
-                    "image": img_url,
-                    "rating": i.get('rating', {}).get('score'),
-                    "broadcast_time": broadcast_map.get(bgm_id) if bgm_id else None
+                    bgm_id = i.get('id')
+                    norm_items.append({
+                        "id": bgm_id,
+                        "title": i.get('name_cn') or i.get('name'),
+                        "original_title": i.get('name'),
+                        "image": img_url,
+                        "rating": i.get('rating', {}).get('score'),
+                        "broadcast_time": broadcast_map.get(bgm_id) if bgm_id else None
+                    })
+                result.append({
+                    "weekday": weekday_obj,
+                    "is_today": weekday_obj.get('id') == today_idx,
+                    "items": norm_items
                 })
-            result.append({
-                "weekday": weekday_obj,
-                "is_today": weekday_obj.get('id') == today_idx,
-                "items": norm_items
-            })
 
-        resp_data = {"status": "success", "data": result}
-        await MetaCacheManager.set_discover_cache(cache_key, resp_data, expire_hours=24)
-        return resp_data
+            return {"status": "success", "data": result}
+
+        res = await cached_fetch(
+            key=cache_key,
+            loader=_load,
+            ttl_hours=24,
+            tag="calendar",
+            logs=logs,
+            on_hit=_decorate,
+        )
+        return res if res is not None else {"data": []}
 
     @staticmethod
     async def get_seasonal_anime(year: int, season: str, logs: Any = None) -> Dict:
@@ -752,69 +783,79 @@ class BangumiProvider:
         """
         获取条目详细元数据 (带缓存)
         :param include_cast: 是否包含演职员/角色信息 (识别阶段可设为 False 以优化性能)
+        统一走 cache_layer：7 天新鲜 + 陈旧降级 + 熔断退避 + 后台刷新。
         """
         def _log(msg):
             if hasattr(logs, "log"): logs.log(msg)
             elif isinstance(logs, list): logs.append(msg)
 
-        # 上层应用缓存 (加工后数据，7天) — 对所有番剧统一生效
-        cache_key = f"bangumi:detail:{subject_id}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached:
-            if not include_cast or (include_cast and cached.get("cast")):
-                _log(f"┃ [BGM] ⚡️ 本地数据库命中 (ID:{subject_id})")
-                return cached
+        async def _load() -> Optional[Dict]:
+            # 统一入口：内部管理 bangumi_raw_cache (永久，完结番) + 官方 API
+            data = await BangumiProvider._fetch_subject_raw(subject_id, logs=logs, strict=True)
+            if not data:
+                return None
 
-        # 统一入口：内部管理 bangumi_raw_cache (永久) + 官方 API 请求
-        data = await BangumiProvider._fetch_subject_raw(subject_id, logs=logs)
-        if not data: return None
-        
-        # 2. 角色 (声优) - 按需抓取 (走统一入口，享用完结番剧长缓存)
-        cast = []
-        if include_cast:
-            characters = await BangumiProvider._fetch_characters_raw(subject_id, logs=logs) or []
-            for char in characters[:12]:
-                actors = char.get("actors", [])
-                cast.append({
-                    "character": char.get("name"),
-                    "actor": actors[0].get("name") if actors else "未知",
-                    "image": BangumiProvider._proxy_img(char.get("images", {}).get("large") or char.get("images", {}).get("common") or char.get("images", {}).get("grid") or "", size="large")
-                })
+            # 2. 角色 (声优) - 按需抓取 (走统一入口，享用完结番剧长缓存)
+            cast = []
+            if include_cast:
+                characters = await BangumiProvider._fetch_characters_raw(subject_id, logs=logs) or []
+                for char in characters[:12]:
+                    actors = char.get("actors", [])
+                    cast.append({
+                        "character": char.get("name"),
+                        "actor": actors[0].get("name") if actors else "未知",
+                        "image": BangumiProvider._proxy_img(char.get("images", {}).get("large") or char.get("images", {}).get("common") or char.get("images", {}).get("grid") or "", size="large")
+                    })
 
-        # 3. 标签与图片处理
-        meta_tags = []
-        platform = data.get("platform")
-        if platform: meta_tags.append(platform)
-        infobox = data.get("infobox", [])
-        for info in infobox:
-            if info.get("key") in ["地区", "产地", "放送星期"]:
-                val = info.get("value")
-                if isinstance(val, str): meta_tags.append(val)
-                elif isinstance(val, list): meta_tags.extend([v.get("v") for v in val if v.get("v")])
+            # 3. 标签与图片处理
+            meta_tags = []
+            platform = data.get("platform")
+            if platform: meta_tags.append(platform)
+            infobox = data.get("infobox", [])
+            for info in infobox:
+                if info.get("key") in ["地区", "产地", "放送星期"]:
+                    val = info.get("value")
+                    if isinstance(val, str): meta_tags.append(val)
+                    elif isinstance(val, list): meta_tags.extend([v.get("v") for v in val if v.get("v")])
 
-        user_tags = [t.get("name") for t in data.get("tags", [])]
-        images = data.get("images", {})
-        raw_poster = images.get("large") or images.get("common") or ""
-        poster = BangumiProvider._proxy_img(raw_poster)
-        
-        result = {
-            "id": data.get("id"),
-            "title": data.get("name_cn") or data.get("name"),
-            "original_title": data.get("name"),
-            "overview": data.get("summary"),
-            "poster_path": poster,
-            "backdrop_path": poster,
-            "vote_average": data.get("rating", {}).get("score", 0),
-            "release_date": data.get("date"),
-            "total_episodes": data.get("total_episodes") or 0,
-            "genres": meta_tags,
-            "tags": user_tags,
-            "cast": cast,
-            "source": "bangumi",
-            "platform": platform
-        }
-        await MetaCacheManager.set_discover_cache(cache_key, result, expire_hours=24 * 7)
-        return result
+            user_tags = [t.get("name") for t in data.get("tags", [])]
+            images = data.get("images", {})
+            raw_poster = images.get("large") or images.get("common") or ""
+            poster = BangumiProvider._proxy_img(raw_poster)
+
+            return {
+                "id": data.get("id"),
+                "title": data.get("name_cn") or data.get("name"),
+                "original_title": data.get("name"),
+                "overview": data.get("summary"),
+                "poster_path": poster,
+                "backdrop_path": poster,
+                "vote_average": data.get("rating", {}).get("score", 0),
+                "release_date": data.get("date"),
+                "total_episodes": data.get("total_episodes") or 0,
+                "genres": meta_tags,
+                "tags": user_tags,
+                "cast": cast,
+                "source": "bangumi",
+                "platform": platform
+            }
+
+        def _accept(c) -> bool:
+            # 缓存里没有 cast 而本次要求 include_cast → 视为不可用，需要重新拉
+            return (not include_cast) or bool(c.get("cast"))
+
+        def _on_hit(c) -> None:
+            _log(f"┃ [BGM] ⚡️ 本地数据库命中 (ID:{subject_id})")
+
+        return await cached_fetch(
+            key=f"bangumi:detail:{subject_id}",
+            loader=_load,
+            ttl_hours=24 * 7,
+            tag=f"detail:{subject_id}",
+            logs=logs,
+            accept=_accept,
+            on_hit=_on_hit,
+        )
 
     @staticmethod
     async def get_subject_aliases(subject_id: int, logs: Any = None) -> List[str]:
@@ -841,49 +882,51 @@ class BangumiProvider:
         """
         获取条目的章节列表 (GET /v0/episodes)
         :param episode_type: 0=全部, 1=正片, 2=特别篇, 3=OP, 4=ED, 6=预告
-        上层 discover_cache (7天) + 统一入口管理 bangumi_raw_cache (永久)。
+        统一走 cache_layer：7 天新鲜期 + 陈旧降级 + 熔断退避 + 后台刷新。
+        内部统一入口 _fetch_episodes_raw 仍管理 bangumi_raw_cache（完结番永久）。
         """
-        def _log(msg):
-            if hasattr(logs, "log"): logs.log(msg)
-            elif isinstance(logs, list): logs.append(msg)
+        async def _load() -> Optional[Dict]:
+            try:
+                return await BangumiProvider._fetch_episodes_raw(
+                    subject_id, logs=logs, episode_type=episode_type, strict=True
+                )
+            except UpstreamError:
+                raise
+            except Exception as e:
+                raise UpstreamError(reason=str(e))
 
-        # 上层应用缓存 (7天) — 对所有番剧统一生效
-        cache_key = f"bangumi:episodes:{subject_id}:{episode_type}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached:
-            _log(f"┃ [BGM] ⚡️ 章节列表本地缓存命中 (ID:{subject_id})")
-            return cached
-
-        # 统一入口：内部管理 bangumi_raw_cache (永久) + 官方 API 请求
-        data = await BangumiProvider._fetch_episodes_raw(subject_id, logs=logs, episode_type=episode_type)
-        if not data: return None
-
-        await MetaCacheManager.set_discover_cache(cache_key, data, expire_hours=24 * 7)
-        return data
+        return await cached_fetch(
+            key=f"bangumi:episodes:{subject_id}:{episode_type}",
+            loader=_load,
+            ttl_hours=24 * 7,
+            tag=f"episodes:{subject_id}",
+            logs=logs,
+        )
 
     @staticmethod
     async def get_related_subjects(subject_id: int, logs: Any = None) -> Optional[List[Dict]]:
         """
         获取条目相关条目列表 (GET /v0/subjects/{subject_id}/subjects)。
-        带 7 天缓存；用于续集/前传等关系链遍历。
+        带 7 天缓存；用于续集/前传等关系链遍历。统一走 cache_layer 降级/熔断。
         """
-        def _log(msg):
-            if hasattr(logs, "log"): logs.log(msg)
-            elif isinstance(logs, list): logs.append(msg)
+        async def _load():
+            try:
+                return await BangumiProvider._fetch(
+                    "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}/subjects",
+                    logs=logs, raise_on_error=True,
+                )
+            except UpstreamError:
+                raise
+            except Exception as e:
+                raise UpstreamError(reason=str(e))
 
-        cache_key = f"bangumi:related:{subject_id}"
-        cached = await MetaCacheManager.get_discover_cache(cache_key)
-        if cached is not None:
-            _log(f"┃ [BGM] ⚡️ 相关条目缓存命中 (ID:{subject_id})")
-            return cached
-
-        data = await BangumiProvider._fetch(
-            "GET", f"{BangumiProvider.BASE_URL}/v0/subjects/{subject_id}/subjects", logs=logs
+        return await cached_fetch(
+            key=f"bangumi:related:{subject_id}",
+            loader=_load,
+            ttl_hours=24 * 7,
+            tag=f"related:{subject_id}",
+            logs=logs,
         )
-        if not data:
-            return None
-        await MetaCacheManager.set_discover_cache(cache_key, data, expire_hours=24 * 7)
-        return data
 
     @staticmethod
     async def search_subject(keyword: str, logs: Any, current_episode: Optional[int] = None, expected_type: str = "tv") -> Optional[dict]:
