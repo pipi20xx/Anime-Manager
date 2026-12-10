@@ -11,6 +11,7 @@ import { subscriptionApi, clientsApi } from '@/api'
 import { api } from '@/api/client'
 import { useNotification, useConfirm } from '@/composables'
 import { FieldConditionsFields, DialogTitle } from '@/components/common'
+import { formatConditionValue } from '@/components/common/fieldConditions'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
 
 // ---------- 下载目录浏览选择 ----------
@@ -186,11 +187,11 @@ async function setDefault(row: any) {
                   <div v-if="row.filter_res || row.filter_team || row.filter_codec" class="manage-card__info">
                     <span class="manage-card__info-label">筛选</span>
                     <span class="manage-card__info-value">
-                      <span v-if="row.filter_res">{{ row.filter_res }}</span>
+                      <span v-if="row.filter_res">{{ formatConditionValue(row.filter_res) }}</span>
                       <span v-if="row.filter_res && row.filter_team"> · </span>
-                      <span v-if="row.filter_team">{{ row.filter_team }}</span>
+                      <span v-if="row.filter_team">{{ formatConditionValue(row.filter_team) }}</span>
                       <span v-if="(row.filter_res || row.filter_team) && row.filter_codec"> · </span>
-                      <span v-if="row.filter_codec">{{ row.filter_codec }}</span>
+                      <span v-if="row.filter_codec">{{ formatConditionValue(row.filter_codec) }}</span>
                     </span>
                   </div>
                 </div>

@@ -16,6 +16,14 @@
     fuzzy     - 整串归一化匹配 (去 "."/"-" + 别名), 规则值支持逗号分隔多值
     token     - 空格分词 n-gram 匹配, 用于音频 ("FLAC 2.0 DTS 5.1" 这类
                 多 codec 标签串, 目标 "FLAC" 或 "FLAC 2.0" 均可命中)
+
+包含 / 排除:
+    规则值里以 '!' 前缀标记的值是「排除项」。例如 "1080p, !720p":
+    - 条目命中任一排除项 -> 直接判为不匹配（排除优先）;
+    - 其余为包含项, 有条目时必须命中其中至少一个;
+    - 只填排除项时, 只要条目未命中排除项即通过。
+    这一约定同时适用于订阅/规则/预设/探测任务的 filter_* 列, 以及
+    二级分类规则/屏蔽列表的 conditions 字典值, 无需额外字段。
 """
 import re
 
@@ -61,8 +69,29 @@ ARCHIVE_CONDITION_KEYS = {
 }
 
 
+# 排除项前缀: 存储串中以该前缀标记「不要匹配」的值。
+EXCLUDE_PREFIX = "!"
+
+
 def rule_targets(rule_val: str) -> list:
     return [t.strip() for t in rule_val.split(',') if t.strip()]
+
+
+def split_rule_targets(rule_val) -> tuple:
+    """把存储串拆成 (包含值列表, 排除值列表)。
+
+    以 '!' 前缀标记排除值, 例如 '1080p,!720p' -> (['1080p'], ['720p'])。
+    前后空白忽略; 单独的 '!' 视为空值丢弃。
+    """
+    includes, excludes = [], []
+    for tok in rule_targets(str(rule_val)):
+        if tok.startswith(EXCLUDE_PREFIX):
+            v = tok[len(EXCLUDE_PREFIX):].strip()
+            if v:
+                excludes.append(v)
+        else:
+            includes.append(tok)
+    return includes, excludes
 
 
 # 字幕语言通用目标值: 选中「中文」即代表任意含简体/繁体的规范值。
@@ -115,16 +144,14 @@ def _is_traditional_subtitle_value(item_val: str) -> bool:
     return bool(_TRADITIONAL_SUBTITLE_CODE_RE.search(item_val))
 
 
-def _match_subtitle(rule_val, item_val) -> bool:
+def _match_subtitle_targets(targets, item_val) -> bool:
     """字幕语言匹配: 整值精确匹配, 并支持「中文」「简体」「繁体」通用目标。"""
-    if not rule_val or not str(rule_val).strip():
-        return True
-    if not item_val:
+    if not targets or not item_val:
         return False
     item_norm = str(item_val).strip()
     item_lower = item_norm.lower()
-    for target in rule_targets(str(rule_val)):
-        t = target.strip()
+    for target in targets:
+        t = str(target).strip()
         if not t:
             continue
         tl = t.lower()
@@ -152,28 +179,49 @@ def _token_ngrams(tokens: list) -> set:
             for j in range(i, min(i + 3, len(tokens)))}
 
 
-def match_field(rule_val, item_val, strategy: str = "exact") -> bool:
-    """单字段匹配。规则值为空 -> 不限制; 规则有值而条目为空 -> 不匹配。"""
-    if not rule_val or not str(rule_val).strip():
-        return True
-    if not item_val:
+def _match_targets(targets, item_val, strategy: str = "exact") -> bool:
+    """item_val 是否命中 targets 中任意一个（正向匹配）。targets 为非空列表。"""
+    if not targets or not item_val:
         return False
-
-    rule_val = str(rule_val)
     if strategy == "subtitle":
-        return _match_subtitle(rule_val, item_val)
+        return _match_subtitle_targets(targets, item_val)
 
     if strategy == "exact":
-        targets = [t.lower() for t in rule_targets(rule_val)]
-        return str(item_val).strip().lower() in targets
+        lows = [str(t).strip().lower() for t in targets]
+        return str(item_val).strip().lower() in lows
 
     if strategy == "fuzzy":
         item_norm = normalize_token(str(item_val))
-        return any(normalize_token(t) == item_norm for t in rule_targets(rule_val))
+        return any(normalize_token(str(t)) == item_norm for t in targets)
 
     seps = r'[.\s]+' if strategy == "composite" else r'\s+'
     ngrams = _token_ngrams(_norm_tokens(str(item_val), seps))
-    return any(" ".join(_norm_tokens(t, seps)) in ngrams for t in rule_targets(rule_val))
+    return any(" ".join(_norm_tokens(str(t), seps)) in ngrams for t in targets)
+
+
+def match_field(rule_val, item_val, strategy: str = "exact") -> bool:
+    """单字段匹配。
+
+    - 规则值为空 -> 不限制;
+    - '!' 前缀值为「排除项」: 条目命中任一排除项 -> 不匹配（排除优先）;
+    - 其余值为「包含项」: 有包含值时条目必须命中其中至少一个;
+    - 只填排除值时, 只要条目未命中排除项即通过;
+    - 有包含值而条目为空 -> 不匹配。
+    """
+    if not rule_val or not str(rule_val).strip():
+        return True
+
+    includes, excludes = split_rule_targets(rule_val)
+
+    # 排除优先: 命中任一排除项即判为不匹配（条目为空时不可能命中排除项）
+    if excludes and _match_targets(excludes, item_val, strategy):
+        return False
+
+    if not includes:
+        return True
+    if not item_val:
+        return False
+    return _match_targets(includes, item_val, strategy)
 
 
 def check_conditions(conditions: dict, item: dict) -> bool:

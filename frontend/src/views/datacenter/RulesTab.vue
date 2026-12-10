@@ -13,7 +13,7 @@ import { dataCenterApi } from '@/api'
 import { userMappingApi } from '@/api/userMapping'
 import { useNotification, useConfirm, downloadJson, useMappingCache, useDragSort } from '@/composables'
 import { EmptyState, DialogTitle, ArchiveCriteriaFields, FieldConditionsFields } from '@/components/common'
-import { SPEC_FIELD_LABELS } from '@/components/common/fieldConditions'
+import { SPEC_FIELD_LABELS, formatConditionValue, formatConditionValueWith } from '@/components/common/fieldConditions'
 
 const { success, error: showError, warning } = useNotification()
 const { confirm } = useConfirm()
@@ -105,7 +105,11 @@ function openEditRule(index: number) {
 
 async function handleSaveRule() {
   if (!ruleForm.name) { warning('请输入规则名称'); return }
-  const ruleData = { ...ruleForm }
+  // 剔除空条件，避免残留 null/'' 的键被后端误当成"有约束"
+  const criteria = Object.fromEntries(
+    Object.entries(ruleForm.criteria || {}).filter(([, v]) => String(v ?? '').trim())
+  )
+  const ruleData = { ...ruleForm, criteria }
   if (isNewRule.value) rules.value.push(ruleData)
   else rules.value[editingRuleIndex.value] = ruleData
   try {
@@ -170,12 +174,14 @@ function getCriteriaLines(rule: any): { label: string; value: string; unrestrict
   const c = rule.criteria || {}
   const archiveLines = CRITERIA_FIELDS.map(({ key, label, map }) => {
     const raw = key === 'origin_country' ? (c.origin_country || c.country_codes) : c[key]
-    const val = map ? translateIds(raw, map) : (raw || '')
+    const m = map
+    const val = m ? formatConditionValueWith(raw, (s) => translateIds(s, m)) : formatConditionValue(raw)
     return { label, value: val || '不限制', unrestricted: !val }
   })
   const specLines = SPEC_CRITERIA_FIELDS.map(({ key, label }) => {
     const raw = c[key] || ''
-    return { label, value: raw || '不限制', unrestricted: !raw }
+    const val = formatConditionValue(raw)
+    return { label, value: val || '不限制', unrestricted: !val }
   })
   return [...archiveLines, ...specLines]
 }
@@ -273,7 +279,7 @@ defineExpose({ fetchRules })
         <v-divider class="my-3" />
 
         <!-- 档案条件统一由共用组件 ArchiveCriteriaFields 维护（标题由组件统一渲染） -->
-        <ArchiveCriteriaFields v-model="ruleForm.criteria" />
+        <ArchiveCriteriaFields v-model="ruleForm.criteria" allow-exclude />
 
         <!-- 识别解析匹配条件（资源规格字段，标题由组件统一渲染） -->
         <div class="mt-4">

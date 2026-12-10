@@ -8,7 +8,7 @@ import { subscriptionApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import { useMappingCache } from '@/composables/useDataCenter'
 import { DialogTitle, FieldConditionsFields, ArchiveCriteriaFields } from '@/components/common'
-import { SPEC_FIELD_LABELS } from '@/components/common/fieldConditions'
+import { SPEC_FIELD_LABELS, formatConditionValue, formatConditionValueWith } from '@/components/common/fieldConditions'
 
 const props = defineProps<{
   show: boolean
@@ -66,12 +66,15 @@ function getConditionLines(item: any): { label: string; value: string; unset: bo
   const c = item.conditions || {}
   const lines = CONDITION_FIELDS.map(({ key, label }) => {
     const val = c[key] || ''
-    return { label, value: val || '无', unset: !val }
+    const shown = formatConditionValue(val)
+    return { label, value: shown || '无', unset: !shown }
   })
-  // 档案条件行：无条件全部展示，未设置显示「无」；值经映射缓存翻译为名称
+  // 档案条件行：无条件全部展示，未设置显示「无」；值经映射缓存翻译为名称（支持排除项）
   for (const f of ARCHIVE_FIELDS) {
     const raw = c[f.key] || ''
-    lines.push({ label: f.label, value: (f.map ? translateIds(raw, f.map) : raw) || '无', unset: !raw })
+    const m = f.map
+    const shown = m ? formatConditionValueWith(raw, (s) => translateIds(s, m)) : formatConditionValue(raw)
+    lines.push({ label: f.label, value: shown || '无', unset: !shown })
   }
   return lines
 }
@@ -192,7 +195,7 @@ async function removeBlockItem(id: number) {
         <div class="text-body-2 text-medium-emphasis mb-4">
           命中屏蔽条目的资源，识别后直接标记已下载，跳过下载规则与追剧订阅。
           支持三种粒度：整部作品、指定作品内满足匹配条件的资源、以及不锚定作品的全局条件屏蔽（如屏蔽某制作组的全部发布）。
-          条目可开启<b>反向匹配</b>：条件不满足才命中，用于白名单（如「流派不含 16（动画）」= 屏蔽所有非动画作品）。
+          匹配条件分「包含 / 排除」：包含里的值需命中其一，排除里的值命中即不匹配。
         </div>
 
         <div class="d-flex mb-4">
@@ -259,7 +262,7 @@ async function removeBlockItem(id: number) {
   </v-dialog>
 
   <!-- 添加/编辑表单弹窗 -->
-  <v-dialog v-model="showFormModal" max-width="480" scrollable>
+  <v-dialog v-model="showFormModal" max-width="600" scrollable>
     <v-card class="glass-card">
       <DialogTitle icon="mdi-shield-off-outline" icon-color="error" :title="editingId != null ? '编辑屏蔽条目' : '添加屏蔽条目'" @close="closeForm" />
       <v-divider />
@@ -267,20 +270,10 @@ async function removeBlockItem(id: number) {
         <v-text-field v-model="blockForm.tmdb_id" label="TMDB ID（可留空）" placeholder="留空 = 按条件全局屏蔽" variant="outlined" density="compact" class="mb-3" />
         <v-select v-model="blockForm.media_type" label="类型" :items="typeOptions" variant="outlined" density="compact" class="mb-3" />
 
-        <!-- 反向匹配：条件不满足才命中（白名单写法） -->
-        <v-switch
-          v-model="blockForm.negate"
-          color="warning"
-          density="compact"
-          hide-details
-          label="反向匹配（条件不满足才命中）"
-          class="mb-1"
-        />
-        <div class="text-caption text-medium-emphasis mb-3">
-          关闭 = 满足全部条件即屏蔽；开启 = <b>不</b>满足全部条件即屏蔽。
-          例：类型选「全部」、只填流派 16 并开启反向，即屏蔽所有非动画作品（白名单）。
-          档案（流派/公司等）缺失时按条件不满足处理，因此反向匹配下会被拦下。
-        </div>
+        <!-- 旧版反向匹配：仅对历史条目保留提示，新条目不再提供（改用「排除」表达白名单） -->
+        <v-alert v-if="blockForm.negate" type="warning" variant="tonal" density="compact" class="mb-3 text-caption">
+          此条目为旧版「反向匹配」（条件不满足才命中）。建议改用下方「排除」重新表达；直接保存仍按反向生效。
+        </v-alert>
 
         <!-- 匹配条件：弹框较窄，一行一个（复用共用组件，标题由组件渲染） -->
         <FieldConditionsFields
@@ -292,13 +285,13 @@ async function removeBlockItem(id: number) {
 
         <!-- 档案条件：按作品 TMDB 档案匹配（标题由共用组件统一渲染） -->
         <div class="mt-4">
-          <ArchiveCriteriaFields v-model="archiveCriteria" />
+          <ArchiveCriteriaFields v-model="archiveCriteria" allow-exclude />
         </div>
 
         <div class="text-caption text-medium-emphasis mt-2">
           多个条件需同时满足；全部留空 = 屏蔽整部作品（订阅同步标记已下载）；
-          留空 TMDB ID 时至少填写一个条件，即全局条件屏蔽（档案条件按作品元数据判断，如屏蔽全部真人秀类作品）。
-          开启反向匹配后语义取反：条件不满足才屏蔽，且必须至少填一个条件。
+          留空 TMDB ID 时至少填写一个条件，即全局条件屏蔽（档案条件按作品元数据判断）。
+          「包含」里的值需命中其一才屏蔽；「排除」里的值一旦命中即不屏蔽。
         </div>
       </v-card-text>
       <v-divider />

@@ -1,7 +1,7 @@
 from typing import List, Dict, Any, Optional, Union
 import logging
 
-from rss_core.field_match import check_conditions
+from rss_core.field_match import check_conditions, split_rule_targets
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +110,15 @@ class TmdbFullClassifier:
             if not criteria: continue
 
             # 拆分：档案级条件（作品属性）与识别解析条件（资源规格字段）
-            archive_criteria = {k: v for k, v in criteria.items() if k not in SPEC_CRITERIA_KEYS}
-            spec_criteria = {k: v for k, v in criteria.items() if k in SPEC_CRITERIA_KEYS}
+            # 同时剔除空值：表单可能残留 null/'' 的键，不能因此被当成"有约束"。
+            archive_criteria = {
+                k: v for k, v in criteria.items()
+                if k not in SPEC_CRITERIA_KEYS and str(v if v is not None else '').strip()
+            }
+            spec_criteria = {
+                k: v for k, v in criteria.items()
+                if k in SPEC_CRITERIA_KEYS and str(v if v is not None else '').strip()
+            }
 
             if archive_criteria and not TmdbFullClassifier._check_rule_match(archive_criteria, meta_feat):
                 continue
@@ -125,51 +132,84 @@ class TmdbFullClassifier:
         return "/".join(matched_names)
 
     @staticmethod
+    def _split_archive(val) -> tuple:
+        """档案条件值拆成 (包含项, 排除项)。排除项以 '!' 前缀标记，同规格字段。"""
+        return split_rule_targets(str(val if val is not None else '').replace('，', ','))
+
+    @staticmethod
+    def _year_hit(year: str, spec: str) -> bool:
+        """year 是否落在 spec 指定的年份（单值或闭区间）内。"""
+        s = str(spec).strip()
+        if not s:
+            return False
+        if '-' in s:
+            try:
+                start, end = s.split('-', 1)
+                return int(start) <= int(year) <= int(end)
+            except Exception:
+                return False
+        return str(year) == s
+
+    @staticmethod
     def _check_rule_match(criteria: Dict[str, Any], meta: Dict[str, Any]) -> bool:
-        if not any(v for v in criteria.values() if v):
+        """档案级条件匹配（与二级分类规则 criteria 语义一致）。
+
+        每个字段支持「包含 / 排除」：
+        - 排除项（'!' 前缀）命中 -> 该字段判为不匹配；
+        - 有包含项时，条目必须命中其中至少一个。
+        """
+        if not any(str(v if v is not None else '').strip() for v in criteria.values()):
             return False
 
-        # 定义匹配映射
-        mapping = {
-            "genre_ids": "genres",
-            "origin_country": "countries",
-            "original_country": "countries", # 兼容旧规则
-            "company_ids": "companies",
-            "keyword_ids": "keywords",
-            "original_language": "lang"
-        }
+        def check_set_field(crit_key: str, meta_key: str) -> bool:
+            inc, exc = TmdbFullClassifier._split_archive(criteria.get(crit_key))
+            item_set = meta.get(meta_key) or set()
+            if inc and not ({x.strip() for x in inc} & item_set):
+                return False
+            if exc and ({x.strip() for x in exc} & item_set):
+                return False
+            return True
 
-        for crit_key, meta_key in mapping.items():
-            val = criteria.get(crit_key)
-            if val:
-                rule_set = set(str(x).strip() for x in val.replace(" ", "").split(",") if x)
-                # 特殊处理语言 (字符串匹配)
-                if meta_key == "lang":
-                    if meta["lang"] not in rule_set: return False
-                # 其他字段 (集合交集匹配)
-                elif not (rule_set & meta[meta_key]):
-                    return False
-        
-        # 年份匹配
-        if criteria.get("year"):
-            ry = str(criteria["year"]).strip()
-            if "-" in ry:
-                try:
-                    start, end = map(int, ry.split("-"))
-                    if not (start <= int(meta["year"]) <= end): return False
-                except: return False
-            elif meta["year"] != ry:
+        for crit_key, meta_key in (
+            ("genre_ids", "genres"),
+            ("origin_country", "countries"),
+            ("original_country", "countries"),  # 兼容旧规则
+            ("company_ids", "companies"),
+            ("keyword_ids", "keywords"),
+        ):
+            if not check_set_field(crit_key, meta_key):
                 return False
 
-        # [NEW] 标题/名称匹配 (支持多个关键词，逗号分隔，命中任意一个即可)
-        # 候选标题：锁定名(custom_title) → 官方标题(title) → 原始标题(original_title) → name，任一子串命中即算匹配
-        if criteria.get("title"):
-            keywords = [k.strip() for k in criteria["title"].replace("，", ",").split(",") if k.strip()]
+        # 原始语言（精确匹配）
+        inc, exc = TmdbFullClassifier._split_archive(criteria.get("original_language"))
+        if inc or exc:
+            lang = meta.get("lang")
+            if inc and lang not in {x.strip() for x in inc}:
+                return False
+            if exc and lang in {x.strip() for x in exc}:
+                return False
+
+        # 年份 / 范围
+        inc, exc = TmdbFullClassifier._split_archive(criteria.get("year"))
+        if inc or exc:
+            y = str(meta.get("year") or "")
+            if inc and not any(TmdbFullClassifier._year_hit(y, s) for s in inc):
+                return False
+            if exc and any(TmdbFullClassifier._year_hit(y, s) for s in exc):
+                return False
+
+        # 标题 / 名称匹配（多个关键词逗号分隔，命中任一即算；排除关键词命中即不匹配）
+        inc, exc = TmdbFullClassifier._split_archive(criteria.get("title"))
+        if inc or exc:
             candidates = meta.get("titles")
             if not candidates:
                 candidates = [meta.get("title") or ""]
             lows = [str(c).lower() for c in candidates if c]
-            if not any(k.lower() in c for k in keywords for c in lows):
+            inc_kws = [k.strip().lower() for k in inc if k.strip()]
+            exc_kws = [k.strip().lower() for k in exc if k.strip()]
+            if inc_kws and not any(k in c for k in inc_kws for c in lows):
+                return False
+            if exc_kws and any(k in c for k in exc_kws for c in lows):
                 return False
 
         return True

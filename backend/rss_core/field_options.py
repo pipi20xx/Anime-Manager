@@ -74,7 +74,7 @@ SUBTITLES = _build_subtitles()
 #   中文 -> 命中所有含简体/繁体的字幕版本 (简体内封、简日双语、繁日外挂、简繁日内封 等)
 #   简体 -> 命中所有含简体的字幕版本 (简体内封、简日双语、简繁日内封、CHS/SC 等)
 #   繁体 -> 命中所有含繁体的字幕版本 (繁体内封、繁日外挂、简繁日内封、CHT/TC 等)
-# 匹配语义见 field_match._match_subtitle。
+# 匹配语义见 field_match._match_subtitle_targets。
 SUBTITLE_WILDCARD_OPTIONS = ["中文", "简体", "繁体"]
 
 

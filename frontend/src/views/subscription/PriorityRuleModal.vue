@@ -10,7 +10,7 @@ import { ref, computed, watch } from 'vue'
 import { api } from '@/api/client'
 import { useNotification, useConfirm } from '@/composables'
 import { FieldConditionsFields, DialogTitle } from '@/components/common'
-import { SPEC_FIELD_LABELS } from '@/components/common/fieldConditions'
+import { SPEC_FIELD_LABELS, formatConditionValue } from '@/components/common/fieldConditions'
 
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{ (e: 'update:show', v: boolean): void }>()
@@ -176,7 +176,12 @@ async function deleteProfile(profile: any) {
 function getConditions(rule: any) {
   const conds = rule.conditions || {}
   return Object.keys(conditionLabels)
-    .map(k => ({ key: k, label: conditionLabels[k], value: conds[k] || '不限制', empty: !conds[k] }))
+    .map(k => {
+      const raw = conds[k]
+      // 规格字段：格式化「包含 / 排除」；must_contain / must_not_contain 正则原样展示
+      const shown = SPEC_FIELD_LABELS[k] ? formatConditionValue(raw) : (raw || '')
+      return { key: k, label: conditionLabels[k], value: shown || '不限制', empty: !shown }
+    })
 }
 </script>
 
