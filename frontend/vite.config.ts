@@ -54,34 +54,10 @@ export default defineConfig(({ command, mode }) => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//],
-          runtimeCaching: [
-            {
-              urlPattern: /\/api\//,
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'api-cache',
-                networkTimeoutSeconds: 10,
-                expiration: {
-                  maxEntries: 100,
-                  maxAgeSeconds: 60 * 60 * 24,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp)$/,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'image-cache',
-                expiration: {
-                  maxEntries: 200,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
-                },
-              },
-            },
-          ],
+          // 对齐 MoviePilot：Service Worker 只负责预缓存静态资源与 SPA 导航回退，
+          // 不拦截 /api。移植时这里额外加了 NetworkFirst(/api, 10s) + CacheFirst(图片)，
+          // 会在后端慢/未起（很久没打开、容器刚启动、NAS 磁盘唤醒等）时让每个 API 请求
+          // 先干等最多 10 秒才回落缓存，表现为「启动卡住一会」。这里移除运行时缓存。
         },
       }),
       isAnalyze && visualizer({ open: true, gzipSize: true, filename: 'dist/stats.html' }),
