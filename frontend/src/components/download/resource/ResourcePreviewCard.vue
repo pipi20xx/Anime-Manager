@@ -164,7 +164,7 @@ function kindLabel(kind: string): string {
             :loading="item.loading"
             @click="emit('expand')"
           >
-            {{ item.manifest ? (item.expanded ? '收起文件清单' : '展开文件清单') : '加载文件清单' }}
+            {{ item.manifest ? (item.expanded ? '收起种子文件清单' : '展开种子文件清单') : '加载种子文件清单' }}
           </v-btn>
           <span v-if="item.manifest" class="text-caption">
             {{ item.manifest.root_name }} · {{ item.manifest.video_count }} 视频 / {{ item.manifest.subtitle_count }} 字幕

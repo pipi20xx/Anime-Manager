@@ -207,7 +207,7 @@ export function useResourceProcess() {
     try {
       item.manifest = await resourceApi.expand(item.link)
     } catch (e: any) {
-      item.expandError = e?.message || '获取文件清单失败'
+      item.expandError = e?.message || '获取种子文件清单失败'
     } finally {
       item.loading = false
     }
@@ -239,10 +239,9 @@ export function useResourceProcess() {
   function buildFileOverrides(item: ProcessItem) {
     const map = item.fileOverrides || {}
     const offset = settings.episodeOffset || 0
-    const hasManual = Object.values(map).some((o) => o.manual || o.skip)
-    if (offset === 0 && !hasManual) return undefined
-
+    const isMovie = item.facts?.media_type === 'movie'
     const result: { rel_path: string; episode: number | null; skip: boolean }[] = []
+
     if (item.manifest?.files?.length) {
       for (const file of item.manifest.files) {
         if (file.kind !== 'video') continue
@@ -255,7 +254,9 @@ export function useResourceProcess() {
           result.push({ rel_path: file.rel_path, episode: override.episode, skip: false })
           continue
         }
-        if (offset !== 0 && file.episode_guess !== null && file.episode_guess !== undefined) {
+        // 加载清单即固化：即使未手改，也按文件名解析出的集号（+全局偏移）逐文件下发，
+        // 让它成为整理侧的权威值，从而不再依赖顶层识别集号 / 合集区间对齐。电影不写文件集号。
+        if (!isMovie && file.episode_guess !== null && file.episode_guess !== undefined) {
           result.push({ rel_path: file.rel_path, episode: file.episode_guess + offset, skip: false })
         }
       }

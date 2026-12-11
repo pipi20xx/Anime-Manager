@@ -142,7 +142,7 @@ const resultEpisode = computed<number | null>(() => {
           <!-- 文件清单：视频可按文件改集号/跳过，其余只读列出 -->
           <div v-if="manifest.files.length" class="anibt-file-editor">
             <div class="text-caption font-weight-medium mb-1">
-              文件清单（视频集号 = 文件名解析自动对齐到合集区间 + 集数偏移；手改后以手改为准，勾「跳过」整理时忽略）
+              种子文件清单（视频集号 = 文件名解析自动对齐到合集区间 + 集数偏移；手改后以手改为准，勾「跳过」整理时忽略）
             </div>
             <div v-for="file in manifest.files" :key="file.rel_path" class="anibt-file-row">
               <span class="text-truncate" :title="file.rel_path">{{ file.rel_path }}</span>
@@ -172,8 +172,8 @@ const resultEpisode = computed<number | null>(() => {
           </div>
         </template>
         <div v-else class="d-flex align-center ga-2">
-          <span class="text-caption">未加载文件清单</span>
-          <v-btn size="x-small" variant="text" prepend-icon="mdi-file-tree-outline" @click="$emit('retry')">加载文件清单</v-btn>
+          <span class="text-caption">未加载种子文件清单</span>
+          <v-btn size="x-small" variant="text" prepend-icon="mdi-file-tree-outline" @click="$emit('retry')">加载种子文件清单</v-btn>
         </div>
       </div>
     </v-card-text>

@@ -272,7 +272,7 @@ function goStep2() {
     settings.title =
       (first?.facts?.title as string) || (first?.facts?.bgm_title as string) || first?.title || ''
   }
-  // 进入第 2 步绝不自动下载任何种子；文件清单只能由用户手动点「加载文件清单」触发。
+  // 进入第 2 步绝不自动下载任何种子；种子文件清单只能由用户手动点「加载种子文件清单」触发。
   step.value = 2
 }
 
@@ -282,9 +282,8 @@ function buildFileOverrides(seed: AniBtSeed) {
   const manifest = manifests[key]
   const offset = settings.episodeOffset || 0
   const hasManual = Object.values(map).some((o) => o.manual || o.skip)
-  // 纯自动（没填偏移、没手动改、没勾跳过）→ 不写每文件集号；后端写清单时会自动顺序对齐
-  if (offset === 0 && !hasManual) return undefined
   const align = computeAlignOffset(seed, manifest?.files, hasManual)
+  const isMovie = seed.media_type === 'movie' || seed.facts?.media_type === 'movie'
 
   const result: { rel_path: string; episode: number | null; skip: boolean }[] = []
   if (manifest?.files?.length) {
@@ -299,8 +298,9 @@ function buildFileOverrides(seed: AniBtSeed) {
         result.push({ rel_path: file.rel_path, episode: override.episode, skip: false })
         continue
       }
-      // 填了集数偏移时，写入“猜测集号 + 自动对齐 + 偏移”（与界面显示一致）
-      if (offset !== 0 && file.episode_guess !== null && file.episode_guess !== undefined) {
+      // 加载清单即固化：即使未手改，也按“文件名猜测 + 自动对齐 + 偏移”逐文件下发（与界面显示一致），
+      // 使其成为整理侧权威值。电影不写文件集号；解析不出集号的文件留空，交回后端回退。
+      if (!isMovie && file.episode_guess !== null && file.episode_guess !== undefined) {
         result.push({ rel_path: file.rel_path, episode: file.episode_guess + align + offset, skip: false })
       }
     }
