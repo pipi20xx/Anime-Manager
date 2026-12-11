@@ -22,8 +22,23 @@ const emit = defineEmits<{
 const facts = computed<Record<string, any>>(() => props.item.facts || {})
 
 function setEpisodeText(value: string) {
-  props.item.facts = { ...(props.item.facts || {}), episode: value }
+  // 直接交给后端 normalize_facts 重新解析范围（避免残留旧的 is_batch/end_episode）
+  const next: Record<string, any> = { ...(props.item.facts || {}), episode: value }
+  delete next.is_batch
+  delete next.end_episode
+  props.item.facts = next
 }
+
+/** 合集：显示范围 begin-end（而不是只显示 begin）。 */
+const isBatch = computed(() => !!facts.value.is_batch)
+const episodeDisplay = computed(() => {
+  if (isBatch.value) {
+    const begin = facts.value.episode
+    const end = facts.value.end_episode
+    if (begin != null || end != null) return `${begin ?? ''}-${end ?? ''}`
+  }
+  return facts.value.episode != null ? String(facts.value.episode) : ''
+})
 
 /** 集数偏移后的实际集号（合集/无数字集号不计算）；offset 为 0 时不显示。 */
 const resultEpisode = computed<number | null>(() => {
@@ -114,14 +129,23 @@ function kindLabel(kind: string): string {
       </div>
 
       <div class="d-flex align-center ga-3 flex-wrap">
+        <v-chip
+          v-if="isBatch"
+          size="small"
+          color="warning"
+          variant="tonal"
+          prepend-icon="mdi-layers-triple-outline"
+        >
+          合集
+        </v-chip>
         <v-text-field
-          :model-value="facts.episode != null ? String(facts.episode) : ''"
-          label="集"
+          :model-value="episodeDisplay"
+          :label="isBatch ? '集（合集范围）' : '集'"
           variant="outlined"
           density="compact"
           hide-details
           placeholder="如 5 或 1-12"
-          style="max-width: 180px"
+          style="max-width: 200px"
           @update:model-value="setEpisodeText"
         />
         <v-chip v-if="resultEpisode !== null" size="small" color="primary" variant="tonal">

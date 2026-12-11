@@ -32,7 +32,9 @@ const {
 } = useResourceProcess()
 
 async function confirmDownload() {
-  await submit()
+  const ok = await submit()
+  // 全部提交成功则关闭弹框；有失败时保留，便于查看失败原因
+  if (ok) close()
 }
 
 defineExpose({ open })
