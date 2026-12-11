@@ -10,3 +10,31 @@
 .v-chip {
   transition: var(--am-transition) !important;
 }
+
+/**
+ * .am-fade-in — 内容轻微上移淡入
+ *
+ * 用于异步数据就绪后，把骨架/加载态切换成真实内容时做一次柔和的
+ * 出场动画（对标 MoviePilot 页面呈现动效），避免内容「硬切」闪烁。
+ * 尊重系统「减少动态效果」偏好。
+ */
+@keyframes am-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.am-fade-in {
+  animation: am-fade-in 0.28s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .am-fade-in {
+    animation: none;
+  }
+}

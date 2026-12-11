@@ -18,7 +18,7 @@ import { tmdbApi, subscriptionApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
 import { useNavigationStore } from '@/stores'
-import { EmptyState } from '@/components/common'
+import { EmptyState, LoadingBanner } from '@/components/common'
 
 defineOptions({ name: 'TmdbDetailView' })
 
@@ -27,7 +27,8 @@ const { error: showError } = useNotification()
 const navStore = useNavigationStore()
 
 const detail = ref<any>(null)
-const loading = ref(false)
+// 初始即为 true：首屏挂载即显示加载动画，避免「暂无数据」空状态闪一帧
+const loading = ref(true)
 const error = ref<string | null>(null)
 const recommendations = ref<any[]>([])
 const subscriptions = ref<any[]>([])
@@ -284,24 +285,14 @@ onMounted(() => {
 
 <template>
   <div class="tmdb-detail-view">
-    <!-- 加载骨架屏 -->
-    <template v-if="loading">
-      <v-skeleton-loader type="image" height="300" class="mb-4" />
-      <v-container fluid class="pa-4 pa-md-6">
-        <v-row>
-          <v-col cols="12" sm="3" md="2">
-            <v-skeleton-loader type="image" />
-          </v-col>
-          <v-col cols="12" sm="9" md="10">
-            <v-skeleton-loader type="heading, paragraph, paragraph" />
-          </v-col>
-        </v-row>
-      </v-container>
-    </template>
+    <!-- 加载态：波浪点动画（对标 MoviePilot LoadingBanner） -->
+    <div v-if="loading" class="tmdb-detail-loading am-fade-in">
+      <LoadingBanner text="正在加载详情…" />
+    </div>
 
     <!-- 详情内容 -->
     <template v-else-if="detail">
-      <v-container fluid class="pa-4 pa-md-6">
+      <v-container fluid class="pa-4 pa-md-6 am-fade-in">
         <v-row>
           <!-- 海报 -->
           <v-col cols="12" sm="3" md="2">
@@ -619,6 +610,14 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* ── 首屏加载态 ── */
+.tmdb-detail-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+}
+
 /* ── 季度简介 ── */
 .ep-season-overview {
   font-size: 13px;
