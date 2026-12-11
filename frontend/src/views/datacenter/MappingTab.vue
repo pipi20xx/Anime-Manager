@@ -93,7 +93,11 @@ function openEditMapItem(item: any) {
   showMapModal.value = true
 }
 
+const savingMap = ref(false)
+
 async function handleSaveMap() {
+  if (savingMap.value) return
+  savingMap.value = true
   let ok = false
   const t = mapActiveType.value
   try {
@@ -104,7 +108,7 @@ async function handleSaveMap() {
     else ok = (await userMappingApi.saveCountry({ code: mapForm.code || String(mapForm.id), name_zh: mapForm.name_zh, name_en: mapForm.name_en }))?.status === 'success'
     if (ok) { success('保存成功'); showMapModal.value = false; refreshCurrentMappings() }
     else showError('保存失败')
-  } catch (e) { showError('保存失败') }
+  } catch (e) { showError('保存失败') } finally { savingMap.value = false }
 }
 
 async function handleDeleteMap(id: number | string) {
@@ -371,7 +375,7 @@ defineExpose({ fetchMappings, fetchRefCounts })
     </template>
 
     <template #actions>
-      <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" @click="handleSaveMap">保存</v-btn>
+      <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" :loading="savingMap" :disabled="savingMap" @click="handleSaveMap">保存</v-btn>
     </template>
   </GlassDialog>
 </template>

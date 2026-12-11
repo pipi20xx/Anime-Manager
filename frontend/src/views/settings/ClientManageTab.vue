@@ -139,7 +139,11 @@ async function handleTest() {
   }
 }
 
+const saving = ref(false)
+
 async function handleSave() {
+  if (saving.value) return
+  saving.value = true
   try {
     let updatedClients: any[]
     if (isNewClient.value) {
@@ -153,6 +157,8 @@ async function handleSave() {
     await fetchClients()
   } catch (e: any) {
     showError(e?.message || '保存失败')
+  } finally {
+    saving.value = false
   }
 }
 
@@ -363,7 +369,7 @@ onMounted(() => {
           </v-btn>
           <v-spacer />
           <v-btn variant="tonal" prepend-icon="mdi-close" @click="showModal = false">取消</v-btn>
-          <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" @click="handleSave">保存配置</v-btn>
+          <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" :loading="saving" :disabled="saving" @click="handleSave">保存配置</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

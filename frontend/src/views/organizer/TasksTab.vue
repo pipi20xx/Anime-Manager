@@ -385,7 +385,7 @@ function openTaskLogs(task: any) {
       <v-btn variant="tonal" color="primary" prepend-icon="mdi-plus" @click="openAddTask">添加任务</v-btn>
     </div>
 
-    <v-row v-if="loading">
+    <v-row v-if="loading && !tasks.length">
       <v-col v-for="i in 3" :key="i" cols="12" sm="6" md="4">
         <v-skeleton-loader type="card" />
       </v-col>

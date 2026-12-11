@@ -27,6 +27,8 @@ const routes: RouteRecordRaw[] = [
         name: 'Explore',
         component: () => import('@/views/explore/ExploreView.vue'),
         redirect: '/explore/recommend',
+        // 列表 ↔ 详情往返时保留已加载数据与滚动位置
+        meta: { keepAlive: true, keepAliveKey: 'explore' },
         children: [
           {
             path: 'recommend',
@@ -147,6 +149,8 @@ const routes: RouteRecordRaw[] = [
         path: '/calendar',
         name: 'Calendar',
         component: () => import('@/views/CalendarView.vue'),
+        // 日历 ↔ 详情往返时保留已加载数据与滚动位置
+        meta: { keepAlive: true },
       },
 
       // === AI 实验室 ===

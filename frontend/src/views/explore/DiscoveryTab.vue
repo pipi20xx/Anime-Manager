@@ -10,6 +10,7 @@
  * - 已订阅状态标记
  */
 import { ref, reactive, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { useDebounceFn } from '@vueuse/core'
 
 const STORAGE_KEY = 'explore:discovery:filters'
 import { exploreApi, subscriptionApi } from '@/api'
@@ -95,10 +96,12 @@ function isSubscribed(item: any) {
   return subscriptions.value.some((s: any) => String(s.tmdb_id) === String(item.id))
 }
 
-async function fetchData(mode: 'replace' | 'append' = 'replace', retryCount = 0) {
-  if (loading.value) return
-  if (mode === 'append' && !hasMore.value) return
+// 请求序号：只有最后一次请求的响应才允许写入，避免快速切换筛选时旧响应覆盖新结果
+let fetchSeq = 0
 
+async function fetchData(mode: 'replace' | 'append' = 'replace', retryCount = 0) {
+  if (mode === 'append' && (loading.value || !hasMore.value)) return
+  const seq = ++fetchSeq
   loading.value = true
   if (mode === 'replace') error.value = null
   const MAX_RETRIES = 3
@@ -119,6 +122,7 @@ async function fetchData(mode: 'replace' | 'append' = 'replace', retryCount = 0)
     if (filters.audience) params.audience = filters.audience
 
     const data = await exploreApi.getList(params)
+    if (seq !== fetchSeq) return // 过期响应：期间筛选已变，丢弃
     const newItems = data?.results || []
 
     if (mode === 'replace') {
@@ -133,18 +137,20 @@ async function fetchData(mode: 'replace' | 'append' = 'replace', retryCount = 0)
     const totalPages = Math.min(data?.total_pages || 0, 500)
     hasMore.value = filters.page < totalPages
   } catch (err: any) {
+    if (seq !== fetchSeq) return
     const errMsg = String(err?.message || err)
     // 网络错误时自动重试（仅 replace 模式）
     if (mode === 'replace' && retryCount < MAX_RETRIES - 1 &&
         (errMsg.includes('fetch') || errMsg.includes('network') || errMsg.includes('timeout'))) {
       console.log(`[Discovery] 请求失败，${retryCount + 1}/${MAX_RETRIES} 秒后重试...`)
       await new Promise(r => setTimeout(r, 1000 * (retryCount + 1)))
+      if (seq !== fetchSeq) return
       return fetchData(mode, retryCount + 1)
     }
     error.value = err?.message || '加载探索数据失败，请检查网络连接'
     console.error('[Discovery] 加载失败:', err)
   } finally {
-    loading.value = false
+    if (seq === fetchSeq) loading.value = false
   }
 }
 
@@ -153,6 +159,9 @@ function resetAndReload() {
   hasMore.value = true
   fetchData('replace')
 }
+
+// 筛选联动防抖：快速点选多个标签时只在最后一次触发请求
+const reloadDebounced = useDebounceFn(() => resetAndReload(), 280)
 
 function openDetail(item: any) {
   if (filters.source === 'bangumi') {
@@ -181,15 +190,15 @@ watch(() => filters.source, async () => {
   await loadConfig()
   resetAndReload()
 })
-watch(() => filters.media_type, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.genre, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.year, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.language, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.subtype, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.story_source, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.region, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.audience, () => { if (!_restoring) resetAndReload() })
-watch(() => filters.sort_by, () => { if (!_restoring) resetAndReload() })
+watch(() => filters.media_type, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.genre, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.year, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.language, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.subtype, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.story_source, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.region, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.audience, () => { if (!_restoring) reloadDebounced() })
+watch(() => filters.sort_by, () => { if (!_restoring) reloadDebounced() })
 
 // --- 持久化保存（排除 page） ---
 watch(filters, () => {

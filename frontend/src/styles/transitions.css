@@ -38,3 +38,30 @@
     animation: none;
   }
 }
+
+/**
+ * page-fade — 路由切换过渡（非玻璃主题生效；ACG 主题交由 usePagePresentationMotion 处理，
+ * 通过 :css="!isACG" 关闭本过渡，避免双动画叠加）
+ */
+.page-fade-enter-active,
+.page-fade-leave-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+.page-fade-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.page-fade-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-fade-enter-active,
+  .page-fade-leave-active {
+    transition: none;
+  }
+}

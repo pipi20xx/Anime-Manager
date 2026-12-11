@@ -14,7 +14,7 @@
 import { reactive, ref, watch } from 'vue'
 import { tmdbApi, fileHashApi } from '@/api'
 import { useNotification } from '@/composables'
-import { DialogTitle, MetaTag } from '@/components/common'
+import { DialogTitle, MetaTag, PosterImage } from '@/components/common'
 import { getGlobalFlag } from '@/utils/globalConfig'
 
 const props = defineProps<{
@@ -349,16 +349,13 @@ watch(() => props.modelValue, (newVal) => {
               <v-row>
                 <!-- 海报 -->
                 <v-col v-if="data.final_result?.poster_path" cols="12" sm="3" md="2" class="d-flex justify-center">
-                  <v-img
+                  <PosterImage
                     :src="getImg(data.final_result.poster_path)"
-                    cover
-                    rounded="xl"
                     aspect-ratio="2/3"
+                    rounded="xl"
                     max-height="220"
                     class="recog-poster"
-                  >
-                    <template #placeholder><v-skeleton-loader type="image" /></template>
-                  </v-img>
+                  />
                 </v-col>
                 <!-- 详情 -->
                 <v-col cols="12" sm="9" md="10">

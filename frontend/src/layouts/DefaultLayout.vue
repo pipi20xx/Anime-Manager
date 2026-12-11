@@ -43,6 +43,16 @@ const showWallpaperDialog = ref(false)
 // 玻璃 Fixed Shell Backplate —— 从 App 层注入的壁纸槽位
 const fixedShellBackplate = useGlassFixedShellBackplate()
 const isACG = computed(() => themeStore.glassTheme === 'acg')
+// 需要跨路由保持状态的列表页组件名（keep-alive include 白名单）
+// 只缓存「列表 → 详情 → 返回」会来回的页面，其它页面（含详情页）不缓存，保持一致的新鲜数据。
+const keepAliveNames = ['ExploreView', 'CalendarView']
+// 缓存键：keepAliveKey 优先（让 ExploreView 在多个 tab 间复用同一实例），其次 path，其余用 fullPath 保证详情页每次新建
+const routeCacheKey = computed(() => {
+  const meta = route.meta as Record<string, any>
+  if (meta.keepAliveKey) return String(meta.keepAliveKey)
+  if (meta.keepAlive) return route.path
+  return route.fullPath
+})
 const isOverlayNav = computed(() => isMobile.value)
 const isOverlayNavActive = computed(() => isMobile.value && drawer.value)
 
@@ -622,10 +632,12 @@ subtitle="API / 上传 / 自定义 URL"
     <v-main ref="layoutMainRef" class="layout-content-wrapper">
       <main class="layout-page-content">
         <section class="page-content-container">
-          <router-view v-slot="{ Component, route: r }">
-            <keep-alive :include="[]">
-              <component :is="Component" :key="r.fullPath" />
-            </keep-alive>
+          <router-view v-slot="{ Component }">
+            <transition name="page-fade" :css="!isACG">
+              <keep-alive :max="16" :include="keepAliveNames">
+                <component :is="Component" :key="routeCacheKey" />
+              </keep-alive>
+            </transition>
           </router-view>
         </section>
       </main>

@@ -247,12 +247,16 @@ function openEdit(item: any) {
   showEditModal.value = true
 }
 
+const savingMetadata = ref(false)
+
 async function saveMetadata() {
   if (!editForm.id || !editForm.title) { warning('ID 和标题为必填项'); return }
+  if (savingMetadata.value) return
+  savingMetadata.value = true
   try {
     await dataCenterApi.saveMetadata(editForm)
     success('保存成功'); showEditModal.value = false; fetchBrowserData()
-  } catch (e) { showError('保存失败') }
+  } catch (e) { showError('保存失败') } finally { savingMetadata.value = false }
 }
 
 async function deleteMetadata(item: any) {
@@ -638,7 +642,7 @@ onUnmounted(() => {
       <v-card-actions class="pa-4">
         <v-spacer />
         <v-btn variant="tonal" prepend-icon="mdi-close" @click="showEditModal = false">取消</v-btn>
-        <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" @click="saveMetadata">保存并固定</v-btn>
+        <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" :loading="savingMetadata" :disabled="savingMetadata" @click="saveMetadata">保存并固定</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

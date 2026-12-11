@@ -555,8 +555,8 @@ onMounted(() => {
       </v-btn>
     </div>
 
-    <!-- 加载骨架屏 -->
-    <template v-if="loading">
+    <!-- 加载骨架屏（仅首屏/无数据时显示；刷新时保留旧卡片，避免整块闪烁） -->
+    <template v-if="loading && !tasks.length">
       <v-row>
         <v-col v-for="i in 4" :key="i" cols="12" sm="6" md="4">
           <v-skeleton-loader type="card" />

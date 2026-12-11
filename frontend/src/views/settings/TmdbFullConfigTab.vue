@@ -24,7 +24,7 @@ const { mappingCache, fetchMappingCache } = useMappingCache()
 const loading = ref(false)
 const saving = ref(false)
 
-const cfg = reactive<any>({ fetch: {}, title: {}, overview: {}, self_heal: {}, simplified: {}, online: {} })
+const cfg = reactive<any>({ fetch: {}, title: {}, overview: {}, self_heal: { enabled: true }, simplified: { enabled: false }, online: { cache: { enabled: true } } })
 const newRegion = reactive<{ title: string; overview: string; heal: string }>({ title: '', overview: '', heal: '' })
 
 const DEFAULT = {

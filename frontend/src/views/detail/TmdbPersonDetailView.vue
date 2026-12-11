@@ -13,7 +13,7 @@ import { tmdbApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
 import { useNavigationStore } from '@/stores'
-import { EmptyState, LoadingBanner } from '@/components/common'
+import { EmptyState, LoadingBanner, PosterImage } from '@/components/common'
 
 defineOptions({ name: 'TmdbPersonDetailView' })
 
@@ -116,16 +116,13 @@ onMounted(() => {
         <v-row>
           <!-- 头像 -->
           <v-col cols="12" sm="3" md="2">
-            <v-img
+            <PosterImage
               v-if="person.profile_path"
               :src="getImg(person.profile_path)"
-              cover
-              rounded="xl"
               aspect-ratio="2/3"
+              rounded="xl"
               class="elevation-4"
-            >
-              <template #placeholder><v-skeleton-loader type="image" /></template>
-            </v-img>
+            />
             <v-avatar v-else size="200" rounded="xl" color="surface-variant">
               <v-icon icon="mdi-account" size="80" />
             </v-avatar>

@@ -103,8 +103,12 @@ function openEditRule(index: number) {
   showRuleEditModal.value = true
 }
 
+const savingRule = ref(false)
+
 async function handleSaveRule() {
   if (!ruleForm.name) { warning('请输入规则名称'); return }
+  if (savingRule.value) return
+  savingRule.value = true
   // 剔除空条件，避免残留 null/'' 的键被后端误当成"有约束"
   const criteria = Object.fromEntries(
     Object.entries(ruleForm.criteria || {}).filter(([, v]) => String(v ?? '').trim())
@@ -115,7 +119,7 @@ async function handleSaveRule() {
   try {
     await dataCenterApi.saveRules(rules.value)
     success('规则已保存'); showRuleEditModal.value = false; fetchRules()
-  } catch (e) { showError('保存规则失败') }
+  } catch (e) { showError('保存规则失败') } finally { savingRule.value = false }
 }
 
 async function deleteRule(index: number) {
@@ -290,7 +294,7 @@ defineExpose({ fetchRules })
       <v-card-actions class="pa-4">
         <v-spacer />
         <v-btn variant="tonal" prepend-icon="mdi-close" @click="showRuleEditModal = false">取消</v-btn>
-        <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" @click="handleSaveRule">保存规则</v-btn>
+        <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" :loading="savingRule" :disabled="savingRule" @click="handleSaveRule">保存规则</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

@@ -11,7 +11,7 @@
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRecognitionStore } from '@/stores'
-import { EmptyState, MetaTag } from '@/components/common'
+import { EmptyState, MetaTag, PosterImage } from '@/components/common'
 
 defineOptions({ name: 'HomeView' })
 
@@ -245,16 +245,13 @@ const filteredLogs = computed(() => {
                     <v-row>
                       <!-- 海报 -->
                       <v-col v-if="finalData.poster_path" cols="12" sm="3" md="2" class="d-flex justify-center">
-                        <v-img
+                        <PosterImage
                           :src="store.getImg(finalData.poster_path)"
-                          cover
-                          rounded="xl"
                           aspect-ratio="2/3"
+                          rounded="xl"
                           max-height="220"
                           class="recog-poster"
-                        >
-                          <template #placeholder><v-skeleton-loader type="image" /></template>
-                        </v-img>
+                        />
                       </v-col>
                       <!-- 详情 -->
                       <v-col cols="12" sm="9" md="10">
