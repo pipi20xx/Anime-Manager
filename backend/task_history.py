@@ -62,9 +62,9 @@ async def recover_orphan_running_tasks(module: Optional[str] = None) -> int:
     return count
 
 
-async def start_task(task_id: str, module: str, name: str = None):
+async def start_task(task_id: str, module: str, name: str = None, biz_task_id: str = None):
     async with db.session_scope(force_new=True):
-        record = TaskRecord(task_id=task_id, module=module, name=name, logs=[])
+        record = TaskRecord(task_id=task_id, module=module, name=name, biz_task_id=biz_task_id, logs=[])
         db.session.add(record)
         await db.session.commit()
     _log_buffer[task_id] = []
@@ -76,6 +76,7 @@ async def start_task(task_id: str, module: str, name: str = None):
             "task_id": task_id,
             "module": module,
             "name": name,
+            "biz_task_id": biz_task_id,
             "status": "running",
             "started_at": datetime.now().isoformat(),
             "action": "start"
@@ -139,11 +140,13 @@ async def finish_task(task_id: str, status: str, processed: int = 0, stats: Dict
     except Exception:
         pass
 
-async def get_task_list(limit: int = 50, offset: int = 0, module: str = None, search: str = None) -> List[Dict]:
+async def get_task_list(limit: int = 50, offset: int = 0, module: str = None, search: str = None, biz_task_id: str = None) -> List[Dict]:
     async with db.session_scope(force_new=True):
         query = select(TaskRecord).order_by(TaskRecord.started_at.desc()).limit(limit).offset(offset)
         if module:
             query = query.where(TaskRecord.module == module)
+        if biz_task_id:
+            query = query.where(TaskRecord.biz_task_id == biz_task_id)
         if search:
             # 同时匹配任务名称与 task_id（联动记录中心按 task_id 跳转时靠这个命中）
             query = query.where(or_(
@@ -157,6 +160,7 @@ async def get_task_list(limit: int = 50, offset: int = 0, module: str = None, se
             "task_id": r.task_id,
             "module": r.module,
             "name": r.name,
+            "biz_task_id": r.biz_task_id,
             "status": r.status,
             "started_at": r.started_at.isoformat() if r.started_at else None,
             "finished_at": r.finished_at.isoformat() if r.finished_at else None,
@@ -185,6 +189,7 @@ async def get_task_detail(task_id: str) -> Optional[Dict]:
             "task_id": record.task_id,
             "module": record.module,
             "name": record.name,
+            "biz_task_id": record.biz_task_id,
             "status": record.status,
             "started_at": record.started_at.isoformat() if record.started_at else None,
             "finished_at": record.finished_at.isoformat() if record.finished_at else None,

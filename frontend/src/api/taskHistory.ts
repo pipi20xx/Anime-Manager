@@ -5,7 +5,7 @@ import { api } from './client'
 
 export const taskHistoryApi = {
   /** 获取任务历史列表 */
-  getTaskList: (params?: { limit?: number; offset?: number; module?: string; search?: string }) =>
+  getTaskList: (params?: { limit?: number; offset?: number; module?: string; search?: string; biz_task_id?: string }) =>
     api.get<any>('/api/task_history', { params }),
 
   /** 获取单个任务的完整执行日志 */

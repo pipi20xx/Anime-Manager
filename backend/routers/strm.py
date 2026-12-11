@@ -194,15 +194,16 @@ async def run_specific_task(task_id: str):
             }
 
     
+    config_task_id = task.get("id")
     task_id = f"strm_{uuid.uuid4().hex[:8]}"
     task_name = task.get("name", "STRM 同步")
     gen_config["task_id"] = task_id
     
     logger.info(f"✨ [STRM] 后台启动: {task_name} (模式: {gen_config['sync_mode']})")
-    asyncio.create_task(_strm_background_runner(gen_config, task_id, task_name))
+    asyncio.create_task(_strm_background_runner(gen_config, task_id, task_name, config_task_id))
     return {"status": "success", "task_id": task_id, "message": "任务已在后台启动"}
 
-async def _strm_background_runner(config: Dict[str, Any], task_id: str, task_name: str):
+async def _strm_background_runner(config: Dict[str, Any], task_id: str, task_name: str, biz_task_id: str = None):
     """STRM 后台任务包装器，集成任务历史记录"""
     start_time = None
     final_stats = {"strm_created": 0, "strm_skipped": 0, "meta_copied": 0, "meta_skipped": 0, "deleted": 0, "errors": 0}
@@ -211,7 +212,7 @@ async def _strm_background_runner(config: Dict[str, Any], task_id: str, task_nam
         import time
         start_time = time.time()
         
-        await start_task(task_id, "STRM", task_name)
+        await start_task(task_id, "STRM", task_name, biz_task_id=biz_task_id)
         await log_task(task_id, f"🚀 开始执行 STRM 同步: {task_name}")
         from path_utils import via_tag
         sync_mode = config.get('sync_mode', 'local')

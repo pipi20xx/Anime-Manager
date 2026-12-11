@@ -367,11 +367,13 @@ async function requestRunTask(task: any) {
   // null = 用户点击 X 关闭，不执行任何操作
 }
 
-// --- 任务日志（按任务名称查看任务中心里的相关执行记录） ---
+// --- 任务日志（按任务 id 查看任务中心里的相关执行记录） ---
 const showTaskLogsModal = ref(false)
+const logsTaskId = ref('')
 const logsTaskName = ref('')
 
 function openTaskLogs(task: any) {
+  logsTaskId.value = task?.id || ''
   logsTaskName.value = task?.name || ''
   showTaskLogsModal.value = true
 }
@@ -492,6 +494,7 @@ function openTaskLogs(task: any) {
     <!-- 任务日志列表弹窗（查看该任务在任务中心的相关执行记录） -->
     <TaskLogsModal
       v-model="showTaskLogsModal"
+      :task-id="logsTaskId"
       :task-name="logsTaskName"
     />
   </div>

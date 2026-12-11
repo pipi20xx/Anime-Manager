@@ -291,7 +291,7 @@ async def _background_task_runner(task: Dict[str, Any], dry_run: bool, task_id: 
             await EventBroadcaster.broadcast_background_tasks(list(_background_tasks.values()))
         except Exception:
             pass
-        await start_task(task_id, "整理", task_name)
+        await start_task(task_id, "整理", task_name, biz_task_id=task.get("id"))
         await log_task(task_id, f"🚀 开始执行整理任务: {task_name}")
         from path_utils import via_tag
         await log_task(task_id, f"📁 源: {task.get('source_dir')}{via_tag(task.get('source_dir'), task.get('source_via'))}")

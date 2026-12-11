@@ -17,7 +17,9 @@ defineOptions({ name: 'TaskLogsModal' })
 
 const props = defineProps<{
   modelValue: boolean
-  /** 整理任务名称（用于筛选该任务在任务中心里的执行记录） */
+  /** 整理任务配置 id（用于按任务 id 精确筛选任务中心里的执行记录） */
+  taskId?: string
+  /** 整理任务名称（无任务 id 的旧记录回退按名称筛选） */
   taskName?: string
 }>()
 
@@ -31,6 +33,8 @@ const list = ref<any[]>([])
 const loading = ref(false)
 const offset = ref(0)
 const hasMore = ref(true)
+/** 结果是否来自「按任务名称」的旧记录回退 */
+const fallbackName = ref(false)
 
 const dialogTitle = computed(() => (props.taskName ? `「${props.taskName}」执行日志` : '整理任务执行日志'))
 
@@ -54,25 +58,49 @@ async function fetchList(isRefresh = false) {
   if (isRefresh) {
     offset.value = 0
     hasMore.value = true
+    fallbackName.value = false
   }
   if (!hasMore.value && !isRefresh) return
 
   loading.value = true
   try {
-    const data = await taskHistoryApi.getTaskList({
-      limit: PAGE_SIZE,
-      offset: offset.value,
-      module: '整理',
-      search: props.taskName || undefined,
-    })
-    const items = Array.isArray(data) ? data : (data?.items || data?.data || [])
-    if (isRefresh) {
-      list.value = items
+    const taskId = props.taskId
+    const taskName = props.taskName
+
+    if (taskId) {
+      // 优先按任务 id 精确筛选（新记录）
+      const data = await taskHistoryApi.getTaskList({
+        limit: PAGE_SIZE,
+        offset: offset.value,
+        module: '整理',
+        biz_task_id: taskId,
+      })
+      let items = Array.isArray(data) ? data : (data?.items || data?.data || [])
+      if (isRefresh && items.length === 0 && taskName) {
+        // 兼容升级前的旧记录（没有 biz_task_id）：回退按任务名称筛选
+        const data2 = await taskHistoryApi.getTaskList({ limit: PAGE_SIZE, offset: 0, module: '整理', search: taskName })
+        items = Array.isArray(data2) ? data2 : (data2?.items || data2?.data || [])
+        fallbackName.value = true
+        hasMore.value = false
+        list.value = items
+      } else {
+        list.value = isRefresh ? items : [...list.value, ...items]
+        hasMore.value = items.length >= PAGE_SIZE
+        offset.value += items.length
+      }
     } else {
-      list.value = [...list.value, ...items]
+      const data = await taskHistoryApi.getTaskList({
+        limit: PAGE_SIZE,
+        offset: offset.value,
+        module: '整理',
+        search: taskName || undefined,
+      })
+      const items = Array.isArray(data) ? data : (data?.items || data?.data || [])
+      fallbackName.value = !!taskName
+      list.value = isRefresh ? items : [...list.value, ...items]
+      hasMore.value = items.length >= PAGE_SIZE
+      offset.value += items.length
     }
-    hasMore.value = items.length >= PAGE_SIZE
-    offset.value += items.length
   } catch (e) {
     // 静默：弹窗内列表加载失败不打断页面
   } finally {
@@ -134,6 +162,10 @@ function statsText(task: any): string {
           <v-spacer />
           <v-btn size="small" variant="text" color="info" prepend-icon="mdi-refresh" :loading="loading" @click="fetchList(true)">刷新</v-btn>
         </div>
+
+        <v-alert v-if="fallbackName" type="info" variant="tonal" density="compact" class="mb-3">
+          未找到带任务 ID 的记录，以下为按任务名称「{{ taskName }}」匹配到的历史执行记录。
+        </v-alert>
 
         <v-skeleton-loader v-if="loading && list.length === 0" type="list-item@4" />
 

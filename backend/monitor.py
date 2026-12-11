@@ -1482,7 +1482,7 @@ class MonitorManager:
                                 from task_history import start_task as _start_task, log_task as _log_task
                                 import uuid as _uuid
                                 mon_task_id = f"strm_mon_{_uuid.uuid4().hex[:12]}"
-                                await _start_task(mon_task_id, "STRM", f"[{source_tag or '实时监控'}] {os.path.basename(file_path)}")
+                                await _start_task(mon_task_id, "STRM", f"[{source_tag or '实时监控'}] {os.path.basename(file_path)}", biz_task_id=current_task.get("id"))
                                 await _log_task(mon_task_id, f"📄 处理文件: {file_path}")
                                 if origin_task_id or origin_desc:
                                     await _log_task(mon_task_id, f"🔗 联动来源任务: {origin_desc or origin_task_id}")
@@ -1584,7 +1584,7 @@ class MonitorManager:
                                 from task_history import start_task as _start_task
                                 import uuid as _uuid
                                 mon_task_id = f"mon_{_uuid.uuid4().hex[:12]}"
-                                await _start_task(mon_task_id, "整理", f"[实时监控] {os.path.basename(file_path)}")
+                                await _start_task(mon_task_id, "整理", f"[实时监控] {os.path.basename(file_path)}", biz_task_id=current_task.get("id"))
                             except Exception:
                                 mon_task_id = None
                         results = await Organizer.organize_video_file(file_path, current_task, dry_run=False, task_id=mon_task_id)
@@ -1726,7 +1726,7 @@ class MonitorManager:
                 import uuid as _uuid
                 scan_task_id = f"scan_{_uuid.uuid4().hex[:12]}"
                 module = "STRM" if is_strm else "整理"
-                await _start_task(scan_task_id, module, f"[定时扫描] {task_name}")
+                await _start_task(scan_task_id, module, f"[定时扫描] {task_name}", biz_task_id=current_task.get("id"))
                 await _log_task(scan_task_id, f"🚀 开始定时扫描: {task_name}")
                 sync_mode = current_task.get("sync_mode", "local")
                 await _log_task(scan_task_id, f"📁 源: {source_dir}{via_tag(source_dir, current_task.get('source_via'), force_cd2=(is_strm and sync_mode == 'cd2_api'))}")

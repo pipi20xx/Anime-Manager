@@ -734,6 +734,8 @@ class TaskRecord(SQLModel, table=True):
     task_id: str = Field(unique=True, index=True)
     module: str = Field(index=True)
     name: Optional[str] = None
+    # 关联的「整理 / 链接同步」任务配置 id（用于按任务维度精确筛选执行记录）
+    biz_task_id: Optional[str] = Field(default=None)
     status: str = Field(default="running")
     started_at: datetime = Field(default_factory=datetime.now, index=True)
     finished_at: Optional[datetime] = Field(default=None)
