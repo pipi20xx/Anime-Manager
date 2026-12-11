@@ -11,7 +11,12 @@ export const exploreApi = {
   /** 通用发现查询 */
   getList: (params?: Record<string, any>) => api.get<any>('/api/explore/list', { params }),
 
-  /** 手动综合搜索（同时搜索 TMDB + Bangumi） */
-  search: (keyword: string) =>
-    api.get<any>('/api/explore/search', { params: { keyword } }),
+  /** 手动综合搜索（按所选数据源搜索 TMDB 和/或 Bangumi） */
+  search: (keyword: string, sources?: string[]) =>
+    api.get<any>('/api/explore/search', {
+      params: {
+        keyword,
+        ...(sources && sources.length ? { sources: sources.join(',') } : {}),
+      },
+    }),
 }

@@ -3,12 +3,12 @@
  * SearchTab — 聚合搜索
  *
  * 对标旧前端 SearchTabDesktop:
- * - 不区分 BGM / TMDB，一个搜索框同时搜索三个源
+ * - 两个开关（TMDB / Bangumi）自由选择搜索源，勾选什么就搜什么
  * - 结果分组展示: Bangumi (番剧) / TMDB (电影) / TMDB (剧集)
  * - 已订阅状态标记
  * - 记忆搜索关键词
  */
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { exploreApi, subscriptionApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
@@ -25,6 +25,26 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const hasSearched = ref(false)
 const subscriptions = ref<any[]>([])
+
+// 搜索源开关：勾选哪个就搜哪个
+const sourceTmdb = ref(true)
+const sourceBgm = ref(true)
+
+/** 当前勾选的数据源（用于传给后端） */
+const selectedSources = computed<string[]>(() => {
+  const s: string[] = []
+  if (sourceTmdb.value) s.push('tmdb')
+  if (sourceBgm.value) s.push('bangumi')
+  return s
+})
+
+/** 搜索目标描述（用于占位符 / 加载文案） */
+const searchTargetLabel = computed(() => {
+  if (sourceTmdb.value && sourceBgm.value) return 'TMDB 和 Bangumi'
+  if (sourceTmdb.value) return 'TMDB'
+  if (sourceBgm.value) return 'Bangumi'
+  return '（请先选择搜索源）'
+})
 
 const results = ref<{
   bangumi: any[]
@@ -52,6 +72,10 @@ function isSubscribed(item: any, source: 'tmdb' | 'bangumi' = 'tmdb') {
 async function doSearch(retryCount = 0) {
   if (!keyword.value.trim()) return
   if (loading.value) return
+  if (!sourceTmdb.value && !sourceBgm.value) {
+    showError('请至少勾选一个搜索源（TMDB / Bangumi）')
+    return
+  }
 
   loading.value = true
   error.value = null
@@ -66,7 +90,7 @@ async function doSearch(retryCount = 0) {
 
   try {
     await fetchSubscriptions()
-    const data = await exploreApi.search(keyword.value)
+    const data = await exploreApi.search(keyword.value, selectedSources.value)
     results.value = {
       bangumi: data?.bangumi || [],
       tmdb_movie: data?.tmdb_movie || [],
@@ -119,11 +143,31 @@ onMounted(() => {
 
 <template>
   <div class="search-tab pa-4">
+    <!-- 搜索源开关 -->
+    <div class="d-flex justify-center ga-6 mb-2">
+      <v-switch
+        v-model="sourceTmdb"
+        label="TMDB"
+        color="primary"
+        density="compact"
+        hide-details
+        inset
+      />
+      <v-switch
+        v-model="sourceBgm"
+        label="Bangumi (BGM)"
+        color="primary"
+        density="compact"
+        hide-details
+        inset
+      />
+    </div>
+
     <!-- 搜索栏 -->
     <div class="d-flex ga-2 mb-6 justify-center">
       <v-text-field
         v-model="keyword"
-        placeholder="输入名称搜索 TMDB 和 Bangumi..."
+        :placeholder="`输入名称搜索 ${searchTargetLabel}...`"
         prepend-inner-icon="mdi-magnify"
         variant="outlined"
         density="comfortable"
@@ -144,7 +188,7 @@ onMounted(() => {
     <!-- 加载中 -->
     <div v-if="loading" class="text-center pa-12">
       <v-progress-circular indeterminate size="48" color="primary" />
-      <div class="text-body-2 text-medium-emphasis mt-4">正在搜索 TMDB 和 Bangumi...</div>
+      <div class="text-body-2 text-medium-emphasis mt-4">正在搜索 {{ searchTargetLabel }}...</div>
     </div>
 
     <!-- 错误状态 -->
@@ -273,7 +317,7 @@ onMounted(() => {
     </div>
 
     <!-- 初始空状态 -->
-    <EmptyState v-else icon="mdi-magnify" title="输入关键词搜索" description="同时搜索 TMDB 和 Bangumi 的番剧、电影数据" pad="large" />
+    <EmptyState v-else icon="mdi-magnify" title="输入关键词搜索" :description="`搜索 ${searchTargetLabel} 的番剧、电影数据`" pad="large" />
   </div>
 </template>
 

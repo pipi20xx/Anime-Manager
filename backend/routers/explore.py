@@ -212,30 +212,48 @@ async def explore_content(
 @router.get("/search", summary="手动综合搜索")
 async def manual_search(
     keyword: str = Query(..., description="搜索关键词"),
+    sources: str | None = Query(None, description="数据源，逗号分隔：tmdb,bangumi；留空=全部"),
 ):
     """
-    同时搜索 TMDB (Movie/TV) 和 Bangumi，返回聚合结果。
+    按选择的数据源搜索 TMDB (Movie/TV) 和/或 Bangumi，返回聚合结果。
+    sources 为空时默认两个源都搜索（兼容旧调用）。
     """
     if not keyword:
         return {"bangumi": [], "tmdb_movie": [], "tmdb_tv": []}
 
+    # 解析数据源（空 => 全部）
+    selected = {s.strip().lower() for s in (sources or "").split(",") if s.strip()}
+    if not selected:
+        selected = {"tmdb", "bangumi"}
+    want_tmdb = "tmdb" in selected
+    want_bgm = "bangumi" in selected or "bgm" in selected
+
+    if not want_tmdb and not want_bgm:
+        return {"bangumi": [], "tmdb_movie": [], "tmdb_tv": []}
+
     logs = []
+    tasks: dict[str, any] = {}
+    if want_bgm:
+        tasks["bgm"] = BangumiProvider.discover({"keyword": keyword, "sort_by": "match"}, logs=logs)
     tmdb = TMDBProvider()
-    
-    bgm_task = BangumiProvider.discover({"keyword": keyword, "sort_by": "match"}, logs=logs)
-    
-    tmdb_m_task = tmdb.search(keyword, None, "movie", lang="zh-CN", logs=logs)
-    tmdb_t_task = tmdb.search(keyword, None, "tv", lang="zh-CN", logs=logs)
-    
+    if want_tmdb:
+        tasks["tmdb_m"] = tmdb.search(keyword, None, "movie", lang="zh-CN", logs=logs)
+        tasks["tmdb_t"] = tmdb.search(keyword, None, "tv", lang="zh-CN", logs=logs)
+
     import asyncio
-    bgm_res, (tmdb_m_res, _), (tmdb_t_res, _) = await asyncio.gather(bgm_task, tmdb_m_task, tmdb_t_task)
-    
-    log_audit("搜索", "聚合搜索", f"关键词: {keyword}", details="\n".join(logs))
-    
+    keys = list(tasks.keys())
+    mapped = dict(zip(keys, await asyncio.gather(*(tasks[k] for k in keys))))
+
+    bgm_res = mapped.get("bgm") or {}
+    tmdb_m_res = (mapped.get("tmdb_m") or (None, None))[0]
+    tmdb_t_res = (mapped.get("tmdb_t") or (None, None))[0]
+
+    log_audit("搜索", "聚合搜索", f"关键词: {keyword} | 数据源: {','.join(sorted(selected))}", details="\n".join(logs))
+
     from recognition_engine.tmdb_matcher.logic import TMDBMatcher
     tmdb_movies = [TMDBMatcher.normalize(i, "movie") for i in (tmdb_m_res or [])]
     tmdb_tvs = [TMDBMatcher.normalize(i, "tv") for i in (tmdb_t_res or [])]
-    
+
     return {
         "bangumi": bgm_res.get("results", []),
         "tmdb_movie": tmdb_movies,
