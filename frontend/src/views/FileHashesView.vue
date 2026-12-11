@@ -13,7 +13,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { fileHashApi } from '@/api'
 import { useNotification, useConfirm, useClipboard } from '@/composables'
-import { EmptyState, DialogTitle, MetaTag } from '@/components/common'
+import { AsyncState, DialogTitle, MetaTag } from '@/components/common'
 
 defineOptions({ name: 'FileHashesView' })
 
@@ -857,14 +857,19 @@ onUnmounted(() => {
     </v-expand-transition>
 
     <!-- 列表 -->
-    <v-skeleton-loader v-if="loading && hashList.length === 0" type="card@6" />
-
-    <template v-else-if="hashList.length > 0">
+    <AsyncState
+      :loading="loading && hashList.length === 0"
+      :empty="!loading && hashList.length === 0"
+      empty-icon="mdi-fingerprint"
+      empty-title="暂无哈希记录"
+      empty-description='在整理任务中开启"哈希计算"后，记录会出现在这里'
+    >
+      <template #loading><v-skeleton-loader type="card@6" /></template>
       <div class="d-flex flex-column ga-2">
         <v-card
           v-for="item in hashList"
           :key="item.id"
-          class="glass-card hover-lift pa-4 cursor-pointer"
+          class="glass-card hover-lift pa-4 cursor-pointer am-cv-auto"
           @click="openDetail(item)"
         >
           <!-- 第一行：标签 + 右侧时间 -->
@@ -955,9 +960,7 @@ onUnmounted(() => {
           向下滚动加载更多
         </div>
       </div>
-    </template>
-
-    <EmptyState v-else icon="mdi-fingerprint" title="暂无哈希记录" description="在整理任务中开启&quot;哈希计算&quot;后，记录会出现在这里" />
+    </AsyncState>
 
     <!-- 哈希详情弹窗 -->
     <v-dialog v-model="showDetailModal" max-width="720" scrollable>

@@ -14,7 +14,7 @@ import { subscriptionApi, clientsApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import TmdbBlocklistModal from './TmdbBlocklistModal.vue'
 import FeedItemsModal from './FeedItemsModal.vue'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { AsyncState, DialogTitle } from '@/components/common'
 import { getGlobalFlag } from '@/utils/globalConfig'
 
 defineOptions({ name: 'FeedsTab' })
@@ -164,9 +164,15 @@ defineExpose({ fetchFeeds })
       <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="openAddFeed">新增订阅源</v-btn>
     </div>
 
-    <v-skeleton-loader v-if="loading" type="card@3" />
-
-    <v-row v-else-if="feeds.length > 0">
+    <AsyncState
+      :loading="loading && feeds.length === 0"
+      :empty="!loading && feeds.length === 0"
+      empty-icon="mdi-rss-off"
+      empty-title="暂无订阅源"
+      empty-description='点击"新增订阅源"开始'
+    >
+      <template #loading><v-skeleton-loader type="card@3" /></template>
+      <v-row>
       <v-col v-for="feed in feeds" :key="feed.id" cols="12" sm="6" md="4">
         <v-card class="glass-card manage-card hover-lift cursor-pointer" @click="openEditFeed(feed)">
           <!-- 标题行 -->
@@ -244,8 +250,7 @@ defineExpose({ fetchFeeds })
         </v-card>
       </v-col>
     </v-row>
-
-    <EmptyState v-else icon="mdi-rss-off" title="暂无订阅源" description="点击&quot;新增订阅源&quot;开始" />
+    </AsyncState>
 
     <!-- Feed 编辑弹窗 -->
     <v-dialog v-model="showFeedModal" max-width="560" scrollable>

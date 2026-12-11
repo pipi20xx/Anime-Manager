@@ -11,7 +11,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { organizerApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
-import { EmptyState } from '@/components/common'
+import { AsyncState } from '@/components/common'
 
 defineOptions({ name: 'RapidRetryTab' })
 
@@ -176,9 +176,15 @@ defineExpose({ fetchList })
       <v-btn variant="tonal" color="error" size="small" prepend-icon="mdi-delete-sweep-outline" @click="clearFinished">清空已结束</v-btn>
     </div>
 
-    <v-skeleton-loader v-if="loading && recordList.length === 0" type="list-item@5" />
-
-    <div v-else-if="recordList.length > 0">
+    <AsyncState
+      :loading="loading && recordList.length === 0"
+      :empty="!loading && recordList.length === 0"
+      empty-icon="mdi-flash-alert-outline"
+      empty-title="队列为空"
+      empty-description="开启秒传模式的整理任务未命中时，文件会进入这里等待自动重试"
+    >
+      <template #loading><v-skeleton-loader type="list-item@5" /></template>
+      <div>
       <v-card
         v-for="item in recordList"
         :key="item.id"
@@ -262,14 +268,8 @@ defineExpose({ fetchList })
       <div class="text-caption text-medium-emphasis text-center pa-4">
         共 {{ recordList.length }} 条记录，每 30 秒自动刷新
       </div>
-    </div>
-
-    <EmptyState
-      v-else
-      icon="mdi-flash-alert-outline"
-      title="队列为空"
-      description="开启秒传模式的整理任务未命中时，文件会进入这里等待自动重试"
-    />
+      </div>
+    </AsyncState>
   </div>
 </template>
 

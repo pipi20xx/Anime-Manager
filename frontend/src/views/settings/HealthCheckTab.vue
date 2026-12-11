@@ -8,7 +8,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { healthApi, configApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
-import { DialogTitle, SectionHeader } from '@/components/common'
+import { AsyncState, DialogTitle, SectionHeader } from '@/components/common'
 
 defineOptions({ name: 'HealthCheckTab' })
 
@@ -214,10 +214,19 @@ onMounted(() => {
     </div>
 
     <!-- 配置列表 -->
-    <div v-if="loading" class="d-flex justify-center pa-4">
-      <v-progress-circular indeterminate color="primary" size="24" />
-    </div>
-    <div v-else-if="configs.length > 0" class="card-grid">
+    <AsyncState
+      :loading="loading && configs.length === 0"
+      :empty="!loading && configs.length === 0"
+      empty-icon="mdi-shield-check-outline"
+      empty-title="暂无检测配置"
+      empty-description="请点击右上角「添加」新增健康检查配置"
+    >
+      <template #loading>
+        <div class="d-flex justify-center pa-4">
+          <v-progress-circular indeterminate color="primary" size="24" />
+        </div>
+      </template>
+      <div class="card-grid">
       <v-card
         v-for="item in configs"
         :key="item.id"
@@ -266,10 +275,8 @@ onMounted(() => {
           <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click.stop="deleteConfig(item.id)">删除</v-btn>
         </v-card-actions>
       </v-card>
-    </div>
-    <div v-else class="text-center text-medium-emphasis pa-8">
-      暂无检测配置，请点击右上角添加
-    </div>
+      </div>
+    </AsyncState>
 
     <!-- 编辑/添加弹窗 -->
     <v-dialog v-model="showModal" max-width="500" scrollable>

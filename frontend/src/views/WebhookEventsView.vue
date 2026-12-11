@@ -13,7 +13,7 @@ import { useRouter } from 'vue-router'
 import { webhookEventsApi, taskHistoryApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import type { WebhookEvent, WebhookEventStats } from '@/api/webhookEvents'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { AsyncState, DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'WebhookEventsView' })
 
@@ -400,9 +400,14 @@ onUnmounted(() => {
     </div>
 
     <!-- 事件列表 -->
-    <v-skeleton-loader v-if="loading && events.length === 0" type="card@4" />
-
-    <template v-else-if="events.length > 0">
+    <AsyncState
+      :loading="loading && events.length === 0"
+      :empty="!loading && events.length === 0"
+      empty-icon="mdi-webhook"
+      empty-title="暂无联动记录"
+      empty-description="CD2 Webhook 或内部联动触发后，事件会记录在这里"
+    >
+      <template #loading><v-skeleton-loader type="card@4" /></template>
       <div v-for="event in events" :key="event.id" class="mb-3">
         <v-card class="glass-card hover-lift" :class="{ 'we-failed-card': event.status === 'failed' }">
           <v-card-text class="pb-0">
@@ -471,9 +476,7 @@ onUnmounted(() => {
           向下滚动加载更多
         </div>
       </div>
-    </template>
-
-    <EmptyState v-else icon="mdi-webhook" title="暂无联动记录" description="CD2 Webhook 或内部联动触发后，事件会记录在这里" />
+    </AsyncState>
 
     <!-- 详情弹窗 -->
     <v-dialog v-model="showDetailModal" max-width="860">

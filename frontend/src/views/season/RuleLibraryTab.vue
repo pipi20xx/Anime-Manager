@@ -7,7 +7,7 @@
  */
 import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { useSeasonSplitStore } from '@/stores'
-import { DialogTitle } from '@/components/common'
+import { AsyncState, DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'RuleLibraryTab' })
 
@@ -128,9 +128,15 @@ onUnmounted(cleanupRulesObserver)
       你在工作台改过它的分组并保存后，来源会变成<b>手动</b>，之后不再被自动重排覆盖。
     </div>
 
-    <v-skeleton-loader v-if="store.loading && !store.rules.length" type="card@3" />
-
-    <div v-else-if="store.rules.length" class="card-grid">
+    <AsyncState
+      :loading="store.loading && !store.rules.length"
+      :empty="!store.loading && !store.rules.length"
+      empty-icon="mdi-format-list-bulleted"
+      empty-title="还没有分季规则"
+      empty-description="去「分组工作台」新建一条"
+    >
+      <template #loading><v-skeleton-loader type="card@3" /></template>
+      <div class="card-grid">
       <v-card v-for="rule in store.rules" :key="rule.tmdb_id" class="glass-card manage-card">
         <div class="manage-card__header">
           <div class="manage-card__title" :title="rule.title">{{ rule.title }}</div>
@@ -205,14 +211,8 @@ onUnmounted(cleanupRulesObserver)
           </v-btn>
         </v-card-actions>
       </v-card>
-    </div>
-
-    <v-card v-else class="glass-card">
-      <div class="empty-state pa-8 text-center">
-        <v-icon size="40" color="primary" class="mb-2">mdi-format-list-bulleted</v-icon>
-        <div class="text-body-2 text-medium-emphasis">还没有分季规则，去「分组工作台」新建一条</div>
       </div>
-    </v-card>
+    </AsyncState>
 
     <!-- 无限滚动哨兵 -->
     <div ref="rulesSentinelRef" style="min-height: 1px">

@@ -11,6 +11,7 @@
  */
 import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { useSeasonSplitStore } from '@/stores'
+import { AsyncState } from '@/components/common'
 
 defineOptions({ name: 'BlacklistTab' })
 
@@ -120,9 +121,15 @@ onUnmounted(cleanupBlacklistObserver)
       </div>
     </v-alert>
 
-    <v-skeleton-loader v-if="store.blacklistLoading" type="card@3" />
-
-    <div v-else-if="store.blacklistItems.length" class="card-grid">
+    <AsyncState
+      :loading="store.blacklistLoading && !store.blacklistItems.length"
+      :empty="!store.blacklistLoading && !store.blacklistItems.length"
+      empty-icon="mdi-shield-off-outline"
+      empty-title="黑名单为空"
+      empty-description="上方输入 TMDB ID 手动添加，或等「自动生成规则」判定后自动加入"
+    >
+      <template #loading><v-skeleton-loader type="card@3" /></template>
+      <div class="card-grid">
       <v-card v-for="item in store.blacklistItems" :key="item.tmdb_id" class="glass-card manage-card">
         <div class="manage-card__header">
           <div class="manage-card__title" :title="item.title || `TMDB ${item.tmdb_id}`">
@@ -195,16 +202,8 @@ onUnmounted(cleanupBlacklistObserver)
           </v-btn>
         </v-card-actions>
       </v-card>
-    </div>
-
-    <v-card v-else class="glass-card">
-      <div class="empty-state">
-        <v-icon size="40" color="grey" class="mb-2">mdi-shield-off-outline</v-icon>
-        <div class="text-body-2 text-medium-emphasis">
-          黑名单是空的。上方输入 TMDB ID 手动添加，或等「自动生成规则」判定后自动加入。
-        </div>
       </div>
-    </v-card>
+    </AsyncState>
 
     <!-- 无限滚动哨兵 -->
     <div ref="blacklistSentinelRef" style="min-height: 1px">

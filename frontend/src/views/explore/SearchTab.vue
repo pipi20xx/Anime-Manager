@@ -218,7 +218,7 @@ onMounted(() => {
           <span class="text-caption text-medium-emphasis ml-2">({{ results.bangumi.length }})</span>
         </div>
         <div class="media-card-grid">
-          <v-card v-for="item in results.bangumi" :key="'bgm-' + item.id" class="glass-card media-card cursor-pointer" @click="openBangumi(item)">
+          <v-card v-for="item in results.bangumi" :key="'bgm-' + item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail('bangumi')" @click="openBangumi(item)">
               <div class="media-card__poster">
                 <v-img
                   v-if="getBgmPoster(item)"
@@ -257,7 +257,7 @@ onMounted(() => {
           <span class="text-caption text-medium-emphasis ml-2">({{ results.tmdb_movie.length }})</span>
         </div>
         <div class="media-card-grid">
-          <v-card v-for="item in results.tmdb_movie" :key="'mv-' + item.id" class="glass-card media-card cursor-pointer" @click="openTmdb(item, 'movie')">
+          <v-card v-for="item in results.tmdb_movie" :key="'mv-' + item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail('tmdb')" @click="openTmdb(item, 'movie')">
             <div class="media-card__poster">
               <v-img
                 v-if="getTmdbPoster(item)"
@@ -290,7 +290,7 @@ onMounted(() => {
           <span class="text-caption text-medium-emphasis ml-2">({{ results.tmdb_tv.length }})</span>
         </div>
         <div class="media-card-grid">
-          <v-card v-for="item in results.tmdb_tv" :key="'tv-' + item.id" class="glass-card media-card cursor-pointer" @click="openTmdb(item, 'tv')">
+          <v-card v-for="item in results.tmdb_tv" :key="'tv-' + item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail('tmdb')" @click="openTmdb(item, 'tv')">
             <div class="media-card__poster">
               <v-img
                 v-if="getTmdbPoster(item)"

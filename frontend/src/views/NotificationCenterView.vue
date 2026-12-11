@@ -10,7 +10,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { notificationsApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { AsyncState, DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'NotificationCenterView' })
 
@@ -275,11 +275,16 @@ onUnmounted(() => {
     </div>
 
     <!-- 记录列表 -->
-    <v-skeleton-loader v-if="loading && records.length === 0" type="card@4" />
-
-    <template v-else-if="records.length > 0">
+    <AsyncState
+      :loading="loading && records.length === 0"
+      :empty="!loading && records.length === 0"
+      empty-icon="mdi-bell-ring-outline"
+      :empty-title="hasAnyFilter ? '没有符合筛选条件的通知记录' : '暂无通知记录'"
+      empty-description="系统发送通知后会自动留档在这里"
+    >
+      <template #loading><v-skeleton-loader type="card@4" /></template>
       <div v-for="record in records" :key="record.id" class="mb-3">
-        <v-card class="glass-card hover-lift nc-record-card" @click="openDetail(record)">
+        <v-card class="glass-card hover-lift nc-record-card am-cv-auto" @click="openDetail(record)">
           <v-card-text class="pb-0">
             <div class="d-flex align-center justify-space-between mb-2">
               <div class="d-flex align-center ga-2 flex-grow-1" style="min-width: 0">
@@ -338,9 +343,7 @@ onUnmounted(() => {
           向下滚动加载更多
         </div>
       </div>
-    </template>
-
-    <EmptyState v-else icon="mdi-bell-ring-outline" title="{{ hasAnyFilter ? '没有符合筛选条件的通知记录' : '暂无通知记录' }}" description="系统发送通知后会自动留档在这里" />
+    </AsyncState>
 
     <!-- 完整内容弹窗 -->
     <v-dialog v-model="showDetail" max-width="640" scrollable>

@@ -527,6 +527,7 @@ function jumpToDay(date: string) {
             v-for="item in d.items"
             :key="item.id"
             class="glass-card media-card schedule-card cursor-pointer"
+            @pointerenter="navStore.prefetchDetail('bangumi')"
             @click="openDetail(item)"
           >
             <div class="media-card__poster">

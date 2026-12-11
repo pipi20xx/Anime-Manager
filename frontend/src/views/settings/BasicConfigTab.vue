@@ -6,6 +6,7 @@
  * 定时任务相关设置（RSS刷新/规则同步/订阅补全/死种清理等）已迁移至「任务计划」页统一管理
  */
 import { ref, reactive, onMounted, computed } from 'vue'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { configApi, systemApi, clientsApi } from '@/api'
 import { useNotification } from '@/composables'
 import { PasswordInput, SectionHeader } from '@/components/common'
@@ -25,6 +26,10 @@ const ruleLoading = ref<Record<number, boolean>>({})
 const ruleRunning = ref<Record<number, boolean>>({})
 const qbClients = ref<any[]>([])
 const config = reactive<any>({})
+// 未保存修改追踪：加载完成后记录快照，之后配置有改动则视为脏
+const initialConfigJson = ref('')
+const isDirty = computed(() => !!initialConfigJson.value && JSON.stringify(config) !== initialConfigJson.value)
+useUnsavedGuard(isDirty, '基础配置有未保存的修改，确定离开吗？')
 
 /* ========== 识别与订阅规则：本地/远程文本双向绑定 ========== */
 function arrayToText(arr: string[] | undefined) {
@@ -77,6 +82,7 @@ async function fetchConfig() {
     Object.keys(data).forEach(key => {
       config[key] = data[key]
     })
+    initialConfigJson.value = JSON.stringify(config)
   } catch (e) {
     showError('获取配置失败')
   } finally {

@@ -291,8 +291,12 @@ function startEdit(sub: any) {
   showEditModal.value = true
 }
 
+const savingEdit = ref(false)
+
 async function saveEdit() {
   if (editingId.value === null) return
+  if (savingEdit.value) return
+  savingEdit.value = true
   try {
     const data = await calendarApi.updateSubject(editingId.value, editBuffer.value)
     if (data?.success) {
@@ -304,6 +308,8 @@ async function saveEdit() {
     }
   } catch (e) {
     showError('更新失败')
+  } finally {
+    savingEdit.value = false
   }
 }
 
@@ -479,6 +485,7 @@ onMounted(() => {
           v-for="item in selectedDateItems"
           :key="item.id"
           class="glass-card track-card cursor-pointer"
+          @pointerenter="navStore.prefetchDetail('tmdb')"
           @click="openCardDetail(item)"
         >
           <!-- 海报 -->
@@ -894,7 +901,7 @@ onMounted(() => {
         <v-card-actions class="pa-4">
           <v-spacer />
           <v-btn variant="tonal" prepend-icon="mdi-close" @click="showEditModal = false">取消</v-btn>
-          <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" @click="saveEdit">保存</v-btn>
+          <v-btn variant="tonal" color="primary" prepend-icon="mdi-content-save-outline" :loading="savingEdit" :disabled="savingEdit" @click="saveEdit">保存</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

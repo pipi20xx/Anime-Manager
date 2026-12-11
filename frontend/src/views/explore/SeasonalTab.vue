@@ -224,6 +224,7 @@ watch([selectedYear, selectedSeason], () => {
           :key="item.id"
           class="glass-card media-card cursor-pointer"
           :class="{ 'media-card--organized': organizedIds.has(Number(item.id)) }"
+          @pointerenter="navStore.prefetchDetail('bangumi')"
           @click="openDetail(item)"
         >
           <div class="media-card__poster">

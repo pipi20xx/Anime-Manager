@@ -17,7 +17,7 @@ import { taskHistoryApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import { useWebSocket } from '@/composables'
 import { getStatusTag } from '@/utils/taskStatus'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { AsyncState, DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'TaskHistoryView' })
 
@@ -383,11 +383,16 @@ onUnmounted(() => {
     </div>
 
     <!-- 任务列表 -->
-    <v-skeleton-loader v-if="loading && tasks.length === 0" type="card@4" />
-
-    <template v-else-if="tasks.length > 0">
+    <AsyncState
+      :loading="loading && tasks.length === 0"
+      :empty="!loading && tasks.length === 0"
+      empty-icon="mdi-clipboard-list-outline"
+      empty-title="暂无任务记录"
+      empty-description="执行整理或识别任务后记录会出现在这里"
+    >
+      <template #loading><v-skeleton-loader type="card@4" /></template>
       <div v-for="task in tasks" :key="task.task_id" class="mb-3">
-        <v-card class="glass-card hover-lift th-task-card">
+        <v-card class="glass-card hover-lift th-task-card am-cv-auto">
           <v-card-text class="pb-0">
             <div class="d-flex align-center justify-space-between mb-2">
               <div class="d-flex align-center ga-2 flex-grow-1" style="min-width: 0">
@@ -439,9 +444,7 @@ onUnmounted(() => {
           向下滚动加载更多
         </div>
       </div>
-    </template>
-
-    <EmptyState v-else icon="mdi-clipboard-list-outline" title="暂无任务记录" description="执行整理或识别任务后记录会出现在这里" />
+    </AsyncState>
 
     <!-- 日志弹窗 -->
     <v-dialog v-model="showLogModal" max-width="960">

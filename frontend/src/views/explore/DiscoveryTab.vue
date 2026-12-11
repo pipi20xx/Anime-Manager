@@ -375,7 +375,7 @@ onUnmounted(() => {
     <!-- 卡片网格 -->
     <template v-else>
       <div class="media-card-grid">
-        <v-card v-for="item in items" :key="item.id" class="glass-card media-card cursor-pointer" @click="openDetail(item)">
+        <v-card v-for="item in items" :key="item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail(filters.source === 'bangumi' ? 'bangumi' : 'tmdb')" @click="openDetail(item)">
           <div class="media-card__poster">
             <v-img
               v-if="getPoster(item)"

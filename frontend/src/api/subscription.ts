@@ -3,6 +3,18 @@
  */
 import { api } from './client'
 
+// 订阅列表在多处被同时拉取（探索页、详情页、日历等）：同一时刻只发一次请求，
+// 多组件复用同一个 in-flight Promise，避免重复请求突发（请求完成后即清空，保证数据新鲜）。
+let subscriptionsInFlight: Promise<any> | null = null
+function getSubscriptionsDeduped(): Promise<any> {
+  if (!subscriptionsInFlight) {
+    subscriptionsInFlight = api.get<any>('/api/subscriptions').finally(() => {
+      subscriptionsInFlight = null
+    })
+  }
+  return subscriptionsInFlight
+}
+
 export const subscriptionApi = {
   // --- Feeds ---
   getFeeds: () => api.get<any>('/api/feeds'),
@@ -46,7 +58,7 @@ export const subscriptionApi = {
   runDetectTask: (taskId: string) => api.post<any>(`/api/detect/tasks/${taskId}/run`),
 
   // --- Subscriptions ---
-  getSubscriptions: () => api.get<any>('/api/subscriptions'),
+  getSubscriptions: getSubscriptionsDeduped,
   saveSubscription: (body: any) => api.post<any>('/api/subscriptions', body),
   deleteSubscription: (id: number) => api.delete<any>(`/api/subscriptions/${id}`),
   clearAllSubscriptions: () => api.delete<any>('/api/subscriptions/clear_all'),

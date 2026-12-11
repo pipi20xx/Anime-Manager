@@ -7,7 +7,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { dataCenterApi } from '@/api'
 import { useNotification, useConfirm, getImg, useMappingCache } from '@/composables'
-import { EmptyState, DialogTitle, ArchiveCriteriaFields } from '@/components/common'
+import { AsyncState, EmptyState, DialogTitle, ArchiveCriteriaFields } from '@/components/common'
 
 const { success, error: showError, warning } = useNotification()
 const { confirm } = useConfirm()
@@ -372,9 +372,15 @@ onUnmounted(() => {
   </v-card>
 
   <!-- 卡片网格 -->
-  <v-skeleton-loader v-if="browserLoading && browserData.length === 0" type="card@6" />
-
-  <div v-else-if="browserData.length > 0" class="media-card-grid">
+  <AsyncState
+    :loading="browserLoading && browserData.length === 0"
+    :empty="!browserLoading && browserData.length === 0"
+    empty-icon="mdi-database-off-outline"
+    empty-title="暂无元数据"
+    empty-description='使用"刷新筛选结果"从 TMDB 云端同步数据'
+  >
+    <template #loading><v-skeleton-loader type="card@6" /></template>
+    <div class="media-card-grid">
     <v-card
       v-for="item in browserData"
       :key="item.tmdb_id + item.media_type"
@@ -412,8 +418,7 @@ onUnmounted(() => {
       </div>
     </v-card>
   </div>
-
-  <EmptyState v-else icon="mdi-database-off-outline" title="暂无元数据" description="使用&quot;刷新筛选结果&quot;从 TMDB 云端同步数据" />
+  </AsyncState>
 
   <!-- 无限滚动哨兵 -->
   <div ref="sentinelRef" class="dc-sentinel">

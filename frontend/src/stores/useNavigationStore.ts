@@ -59,6 +59,23 @@ export const useNavigationStore = defineStore('navigation', () => {
     router.push({ name: 'TmdbPersonDetail', params: { id } })
   }
 
+  // --- 详情页 chunk 预取：hover / 触控开始即预取对应路由组件，点击时基本秒开 ---
+  const prefetchedChunks = new Set<string>()
+  function prefetchDetail(kind: 'tmdb' | 'bangumi' = 'tmdb') {
+    if (prefetchedChunks.has(kind)) return
+    prefetchedChunks.add(kind)
+    if (kind === 'bangumi') {
+      import('@/views/detail/BangumiDetailView.vue').catch(() => {})
+    } else {
+      import('@/views/detail/TmdbDetailView.vue').catch(() => {})
+    }
+  }
+  function prefetchPerson() {
+    if (prefetchedChunks.has('person')) return
+    prefetchedChunks.add('person')
+    import('@/views/detail/TmdbPersonDetailView.vue').catch(() => {})
+  }
+
   return {
     pendingSubscription,
     searchKeyword,
@@ -70,5 +87,7 @@ export const useNavigationStore = defineStore('navigation', () => {
     openBangumiDetail,
     openAniBtBrowse,
     openTmdbPersonDetail,
+    prefetchDetail,
+    prefetchPerson,
   }
 })

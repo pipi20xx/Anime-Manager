@@ -19,7 +19,7 @@ import JackettFillModal from './JackettFillModal.vue'
 import PriorityRuleModal from './PriorityRuleModal.vue'
 import SubscriptionTemplateModal from './SubscriptionTemplateModal.vue'
 import RssDetectModal from './RssDetectModal.vue'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { AsyncState, DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'SubscriptionsTab' })
 
@@ -294,9 +294,15 @@ defineExpose({ fetchSubscriptions })
       <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="openAddSub">添加新订阅</v-btn>
     </div>
 
-    <v-skeleton-loader v-if="loading" type="card@4" />
-
-    <v-row v-else-if="subscriptions.length > 0">
+    <AsyncState
+      :loading="loading && subscriptions.length === 0"
+      :empty="!loading && subscriptions.length === 0"
+      empty-icon="mdi-rss-off"
+      empty-title="暂无订阅"
+      empty-description='点击"添加新订阅"或"Bangumi一键订阅"开始追剧'
+    >
+      <template #loading><v-skeleton-loader type="card@4" /></template>
+      <v-row>
       <v-col v-for="sub in subscriptions" :key="sub.id" cols="6" sm="6" md="3" lg="3" xl="2" class="d-flex">
         <v-card class="glass-card hover-lift sub-card w-100" @click="openEditSub(sub)">
           <!-- 海报 -->
@@ -368,8 +374,7 @@ defineExpose({ fetchSubscriptions })
         </v-card>
       </v-col>
     </v-row>
-
-    <EmptyState v-else icon="mdi-rss-off" title="暂无订阅" description="点击&quot;添加新订阅&quot;或&quot;Bangumi一键订阅&quot;开始追剧" />
+    </AsyncState>
 
     <!-- 订阅编辑弹窗 -->
     <SubEditModal

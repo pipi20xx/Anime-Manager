@@ -14,7 +14,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { organizerApi, taskHistoryApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import ExecutionLogModal from './ExecutionLogModal.vue'
-import { EmptyState, MetaTag } from '@/components/common'
+import { AsyncState, MetaTag } from '@/components/common'
 
 defineOptions({ name: 'OrganizeHistoryTab' })
 
@@ -458,9 +458,15 @@ defineExpose({ fetchHistory })
       <v-btn variant="tonal" color="error" size="small" prepend-icon="mdi-delete-sweep-outline" @click="clearAllHistory">清空历史</v-btn>
     </div>
 
-    <v-skeleton-loader v-if="historyLoading && historyList.length === 0" type="list-item@5" />
-
-    <div v-else-if="historyList.length > 0">
+    <AsyncState
+      :loading="historyLoading && historyList.length === 0"
+      :empty="!historyLoading && historyList.length === 0"
+      empty-icon="mdi-history"
+      empty-title="暂无整理历史"
+      empty-description="执行整理任务后，历史记录会显示在这里"
+    >
+      <template #loading><v-skeleton-loader type="list-item@5" /></template>
+      <div>
       <v-card
         v-for="item in historyList"
         :key="item.id"
@@ -616,9 +622,8 @@ defineExpose({ fetchHistory })
           已全部加载（共 {{ historyTotal }} 条）
         </div>
       </div>
-    </div>
-
-    <EmptyState v-else icon="mdi-history" title="暂无整理历史" description="执行整理任务后，历史记录会显示在这里" />
+      </div>
+    </AsyncState>
 
     <!-- 识别日志查看弹框 -->
     <ExecutionLogModal v-model="showLogModal" :task-id="logTaskId" />

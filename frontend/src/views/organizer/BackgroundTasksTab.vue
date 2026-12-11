@@ -105,7 +105,7 @@ function openLogModal(taskId: string) {
 
           <v-divider />
           <v-card-actions class="pa-2">
-            <v-btn v-if="bgTask.status === 'running'" size="small" variant="tonal" color="warning" prepend-icon="mdi-stop-outline" @click="stopBackgroundTask(bgTask.task_id)">停止</v-btn>
+            <v-btn v-if="bgTask.status === 'running'" size="small" variant="tonal" color="warning" prepend-icon="mdi-power" @click="stopBackgroundTask(bgTask.task_id)">停止</v-btn>
             <v-spacer />
             <v-btn size="small" variant="tonal" color="info" prepend-icon="mdi-text-box-outline" @click="openLogModal(bgTask.task_id)">日志</v-btn>
             <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click="deleteBackgroundTask(bgTask.task_id)">删除</v-btn>

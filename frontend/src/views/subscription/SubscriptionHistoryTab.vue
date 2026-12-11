@@ -12,6 +12,7 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { subscriptionApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
+import { AsyncState } from '@/components/common'
 
 defineOptions({ name: 'SubscriptionHistoryTab' })
 
@@ -264,8 +265,15 @@ defineExpose({ fetchHistory, fetchStats })
       >{{ eventMeta(String(type)).label }} {{ cnt }}</v-chip>
     </div>
 
-    <v-skeleton-loader v-if="loading" type="list-item@4" />
-    <div v-else-if="rows.length" class="sub-history-list">
+    <AsyncState
+      :loading="loading && rows.length === 0"
+      :empty="!loading && rows.length === 0"
+      empty-icon="mdi-history"
+      empty-title="暂无订阅历史"
+      empty-description="订阅触发的推送、洗版等事件会记录在这里"
+    >
+      <template #loading><v-skeleton-loader type="list-item@4" /></template>
+      <div class="sub-history-list">
       <v-card
         v-for="row in rows" :key="row.id"
         class="org-history-item glass-card mb-3 pa-4 cursor-pointer"
@@ -322,11 +330,8 @@ defineExpose({ fetchHistory, fetchStats })
           <v-btn size="small" variant="tonal" color="info" prepend-icon="mdi-timeline-clock-outline" @click.stop="openTimeline(row)">时间线</v-btn>
         </div>
       </v-card>
-    </div>
-    <div v-else class="text-center pa-8">
-      <v-icon size="40" class="mb-2">mdi-history</v-icon>
-      <div>暂无订阅历史</div>
-    </div>
+      </div>
+    </AsyncState>
 
     <div v-if="total > limit" class="d-flex justify-center mt-3">
       <v-pagination v-model="page" :length="pageCount" density="compact" total-visible="7" />
