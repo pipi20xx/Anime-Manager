@@ -433,12 +433,19 @@ onUnmounted(() => {
               <span v-if="event.attempts > 1">
                 <v-icon size="12" class="mr-1">mdi-replay</v-icon>已执行 {{ event.attempts }} 次
               </span>
+              <span v-if="event.strm_task_ids?.length">
+                <v-icon size="12" class="mr-1">mdi-link-variant</v-icon>命中 {{ event.strm_task_ids.length }} 个链接同步任务
+              </span>
             </div>
             <div class="text-caption text-medium-emphasis mt-1 word-break-all">
               <v-icon size="12" class="mr-1">mdi-map-marker-path</v-icon>{{ event.file_path }}
             </div>
-            <div v-if="event.status === 'failed' && event.error_message" class="text-caption text-error mt-1">
-              <v-icon size="12" class="mr-1">mdi-alert-circle-outline</v-icon>{{ event.error_message }}
+            <div
+              v-if="(event.status === 'failed' || event.status === 'unmatched') && event.error_message"
+              class="text-caption mt-1"
+              :class="event.status === 'failed' ? 'text-error' : 'text-medium-emphasis'"
+            >
+              <v-icon size="12" class="mr-1">{{ event.status === 'unmatched' ? 'mdi-crosshairs-off' : 'mdi-alert-circle-outline' }}</v-icon>{{ event.error_message }}
             </div>
           </v-card-text>
 
@@ -493,9 +500,21 @@ onUnmounted(() => {
               <v-chip size="small" variant="tonal">执行 {{ selectedEvent.attempts }} 次</v-chip>
             </div>
 
+            <!-- 命中的 STRM 同步任务（链接同步任务 ID） -->
+            <div v-if="selectedEvent.strm_task_ids?.length" class="mb-3">
+              <div class="text-caption text-medium-emphasis mb-1">命中的链接同步任务</div>
+              <div class="d-flex ga-2 flex-wrap">
+                <v-chip v-for="tid in selectedEvent.strm_task_ids" :key="tid" size="small" variant="tonal" color="primary">
+                  <v-icon start size="12">mdi-link-variant</v-icon>{{ tid }}
+                </v-chip>
+              </div>
+            </div>
+
             <div v-if="selectedEvent.error_message" class="mb-3">
-              <div class="text-caption text-medium-emphasis mb-1">失败原因</div>
-              <v-alert type="error" variant="tonal" density="compact">{{ selectedEvent.error_message }}</v-alert>
+              <div class="text-caption text-medium-emphasis mb-1">
+                {{ selectedEvent.status === 'unmatched' ? '未命中原因' : '失败原因' }}
+              </div>
+              <v-alert :type="selectedEvent.status === 'unmatched' ? 'warning' : 'error'" variant="tonal" density="compact">{{ selectedEvent.error_message }}</v-alert>
             </div>
 
             <div v-if="selectedEvent.is_dir && (loadingChildren || childEvents.length)" class="mb-3">

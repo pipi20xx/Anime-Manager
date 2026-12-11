@@ -181,6 +181,31 @@ async def add_related_task(event_id: Optional[int], task_id: str):
         logger.warning(f"[联动记录] 关联任务回链失败 (event={event_id}, task={task_id}): {e}")
 
 
+async def add_strm_tasks(event_id: Optional[int], task_ids: List[str]):
+    """记录本次事件命中的 STRM 同步任务配置 id（按任务维度筛选联动记录用）。"""
+    ids = [t for t in (task_ids or []) if t]
+    if not event_id or not ids or not ledger_enabled():
+        return
+    try:
+        async with db.session_scope(force_new=True):
+            result = await db.session.execute(select(WebhookEvent).where(WebhookEvent.id == event_id))
+            record = result.scalar_one_or_none()
+            if not record:
+                return
+            current = list(record.strm_task_ids or [])
+            changed = False
+            for tid in ids:
+                if tid not in current:
+                    current.append(tid)
+                    changed = True
+            if changed:
+                record.strm_task_ids = current
+                db.session.add(record)
+                await db.session.commit()
+    except Exception as e:
+        logger.warning(f"[联动记录] 记录 STRM 任务 ID 失败 (event={event_id}, tasks={ids}): {e}")
+
+
 async def get_event_logs(event_id: int) -> Optional[List[Dict[str, Any]]]:
     """聚合事件全链路的任务中心日志：webhook 接收任务 + 关联的队列处理/目录展开任务。"""
     event = await get_event(event_id)
@@ -216,25 +241,30 @@ async def get_event(event_id: int) -> Optional[Dict[str, Any]]:
 
 async def list_events(limit: int = 50, offset: int = 0, status: str = None, source: str = None,
                       search: str = None, start_time: datetime = None, end_time: datetime = None,
-                      parent_id: int = None) -> List[Dict[str, Any]]:
+                      parent_id: int = None, strm_task_id: str = None) -> List[Dict[str, Any]]:
     async with db.session_scope(force_new=True):
         query = _apply_filters(
             select(WebhookEvent).order_by(WebhookEvent.first_seen_at.desc()).limit(limit).offset(offset),
             status=status, source=source, search=search,
             start_time=start_time, end_time=end_time, parent_id=parent_id,
+            strm_task_id=strm_task_id,
         )
         result = await db.session.execute(query)
         return [_to_dict(r) for r in result.scalars().all()]
 
 
 def _apply_filters(query, status: str = None, source: str = None, search: str = None,
-                   start_time: datetime = None, end_time: datetime = None, parent_id: int = None):
+                   start_time: datetime = None, end_time: datetime = None, parent_id: int = None,
+                   strm_task_id: str = None):
     """列表/计数/批量操作共用的筛选条件。"""
     if status:
         query = query.where(WebhookEvent.status == status)
     if source:
         # sources 为 JSONB 数组， containment 匹配（如同时被双通道确认的事件）
         query = query.where(WebhookEvent.sources.contains([source]))
+    if strm_task_id:
+        # 命中的 STRM 任务配置 id（JSONB 数组包含匹配）
+        query = query.where(WebhookEvent.strm_task_ids.contains([strm_task_id]))
     if search:
         query = query.where(WebhookEvent.file_path.ilike(f"%{search}%"))
     if start_time:
@@ -248,35 +278,38 @@ def _apply_filters(query, status: str = None, source: str = None, search: str = 
 
 async def get_event_ids(status: str = None, source: str = None, search: str = None,
                         start_time: datetime = None, end_time: datetime = None,
-                        limit: int = 500) -> List[int]:
+                        limit: int = 500, strm_task_id: str = None) -> List[int]:
     """按筛选条件取事件 id 列表（批量重试用，按时间倒序）。"""
     async with db.session_scope(force_new=True):
         query = _apply_filters(
             select(WebhookEvent.id).order_by(WebhookEvent.first_seen_at.desc()).limit(limit),
             status=status, source=source, search=search, start_time=start_time, end_time=end_time,
+            strm_task_id=strm_task_id,
         )
         result = await db.session.execute(query)
         return [r[0] for r in result.all()]
 
 
 async def count_events(status: str = None, source: str = None, search: str = None,
-                       start_time: datetime = None, end_time: datetime = None) -> int:
+                       start_time: datetime = None, end_time: datetime = None,
+                       strm_task_id: str = None) -> int:
     async with db.session_scope(force_new=True):
         query = _apply_filters(select(func.count(WebhookEvent.id)),
                                status=status, source=source, search=search,
-                               start_time=start_time, end_time=end_time)
+                               start_time=start_time, end_time=end_time, strm_task_id=strm_task_id)
         result = await db.session.execute(query)
         return result.scalar() or 0
 
 
 async def get_stats(status: str = None, source: str = None, search: str = None,
-                    start_time: datetime = None, end_time: datetime = None) -> Dict[str, Any]:
+                    start_time: datetime = None, end_time: datetime = None,
+                    strm_task_id: str = None) -> Dict[str, Any]:
     """状态分布统计 + 今日新增（支持与列表一致的筛选，随页面筛选联动）。"""
     async with db.session_scope(force_new=True):
         grouped = _apply_filters(
             select(WebhookEvent.status, func.count(WebhookEvent.id)).group_by(WebhookEvent.status),
             status=status, source=source, search=search,
-            start_time=start_time, end_time=end_time,
+            start_time=start_time, end_time=end_time, strm_task_id=strm_task_id,
         )
         result = await db.session.execute(grouped)
         by_status = {s: c for s, c in result.all()}
@@ -285,7 +318,7 @@ async def get_stats(status: str = None, source: str = None, search: str = None,
         today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         today_base = _apply_filters(
             select(WebhookEvent.id), status=status, source=source, search=search,
-            start_time=start_time, end_time=end_time,
+            start_time=start_time, end_time=end_time, strm_task_id=strm_task_id,
         )
         today_total = (await db.session.execute(
             select(func.count()).select_from(
@@ -353,6 +386,7 @@ def _to_dict(record: WebhookEvent) -> Dict[str, Any]:
         "parent_event_id": record.parent_event_id,
         "task_id": record.task_id,
         "related_task_ids": record.related_task_ids or [],
+        "strm_task_ids": record.strm_task_ids or [],
         "first_seen_at": record.first_seen_at.isoformat() if record.first_seen_at else None,
         "last_event_at": record.last_event_at.isoformat() if record.last_event_at else None,
         "updated_at": record.updated_at.isoformat() if record.updated_at else None,

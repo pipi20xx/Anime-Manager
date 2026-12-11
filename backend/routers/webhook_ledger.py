@@ -34,13 +34,15 @@ async def list_events(
     start_time: str = Query(None, description="起始时间 ISO 格式"),
     end_time: str = Query(None, description="结束时间 ISO 格式"),
     parent_id: int = Query(None, description="按父目录事件 id 筛选（查看目录展开的子事件）"),
+    strm_task_id: str = Query(None, description="按命中的 STRM 同步任务配置 id 筛选"),
 ):
     start = _parse_dt(start_time)
     end = _parse_dt(end_time)
     items = await ledger.list_events(limit=limit, offset=offset, status=status, source=source,
-                                     search=search, start_time=start, end_time=end, parent_id=parent_id)
+                                     search=search, start_time=start, end_time=end, parent_id=parent_id,
+                                     strm_task_id=strm_task_id)
     total = await ledger.count_events(status=status, source=source, search=search,
-                                      start_time=start, end_time=end)
+                                      start_time=start, end_time=end, strm_task_id=strm_task_id)
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
@@ -51,11 +53,13 @@ async def event_stats(
     search: str = Query(None, description="按路径关键词筛选"),
     start_time: str = Query(None, description="起始时间 ISO 格式"),
     end_time: str = Query(None, description="结束时间 ISO 格式"),
+    strm_task_id: str = Query(None, description="按命中的 STRM 同步任务配置 id 筛选"),
 ):
     """状态分布 + 今日总数/今日失败数（与列表筛选条件一致，随页面筛选联动）。"""
     return await ledger.get_stats(
         status=status, source=source, search=search,
         start_time=_parse_dt(start_time), end_time=_parse_dt(end_time),
+        strm_task_id=strm_task_id,
     )
 
 

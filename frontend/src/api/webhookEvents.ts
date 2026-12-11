@@ -18,6 +18,7 @@ export interface WebhookEvent {
   parent_event_id: number | null
   task_id: string | null
   related_task_ids: string[]
+  strm_task_ids: string[]
   first_seen_at: string | null
   last_event_at: string | null
   updated_at: string | null
@@ -41,6 +42,7 @@ export const webhookEventsApi = {
     start_time?: string
     end_time?: string
     parent_id?: number
+    strm_task_id?: string
   }) => api.get<any>('/api/linkage_events', { params }),
 
   /** 获取统计信息（状态分布 + 今日，支持与列表一致的状态/来源/搜索/时间筛选） */
@@ -50,6 +52,7 @@ export const webhookEventsApi = {
     search?: string
     start_time?: string
     end_time?: string
+    strm_task_id?: string
   }) => api.get<WebhookEventStats>('/api/linkage_events/stats', { params }),
 
   /** 获取单条记录详情 */

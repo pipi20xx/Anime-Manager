@@ -142,10 +142,10 @@ function statsText(task: any): string {
             <div class="d-flex align-center ga-2">
               <div class="flex-grow-1" style="min-width: 0">
                 <div class="d-flex align-center ga-2 mb-1">
-                  <v-chip size="x-small" :color="getStatusTag(item.status).color" variant="tonal">
+                  <v-chip size="x-small" :color="getStatusTag(item.status).color" variant="tonal" class="flex-shrink-0">
                     {{ getStatusTag(item.status).label }}
                   </v-chip>
-                  <span class="text-subtitle-2 font-weight-medium text-truncate">{{ item.name || item.task_id }}</span>
+                  <span class="text-subtitle-2 font-weight-medium text-truncate flex-grow-1" style="min-width: 0">{{ item.name || item.task_id }}</span>
                 </div>
                 <div class="d-flex ga-3 text-caption text-medium-emphasis flex-wrap">
                   <span>

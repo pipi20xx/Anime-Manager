@@ -913,6 +913,8 @@ class WebhookEvent(SQLModel, table=True):
     task_id: Optional[str] = Field(default=None, index=True)
     # 后续链路产生的关联任务 id 列表（队列 STRM 处理任务、目录展开任务等）
     related_task_ids: Optional[List[str]] = Field(default=None, sa_column=Column(get_json_type()))
+    # 本次事件命中的 STRM 同步任务配置 id 列表（用于按「链接同步」任务维度筛选联动记录）
+    strm_task_ids: Optional[List[str]] = Field(default=None, sa_column=Column(get_json_type()))
     first_seen_at: datetime = Field(default_factory=datetime.now, index=True)
     last_event_at: datetime = Field(default_factory=datetime.now, index=True)
     updated_at: datetime = Field(default_factory=datetime.now)

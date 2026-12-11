@@ -138,6 +138,24 @@ async def _expand_dir_event(dir_cloud_path: str, source: str, client_ids: list, 
         except Exception:
             pass
 
+
+def _explain_unmatched(diag: dict, has_tasks: bool = True) -> str:
+    """根据预匹配诊断，生成「未命中」的具体原因（写入联动记录 error_message 供详情展示）。"""
+    if not has_tasks:
+        return "尚未配置任何 STRM 同步任务"
+    if diag.get("disabled"):
+        names = "、".join(diag["disabled"][:5])
+        more = "" if len(diag["disabled"]) <= 5 else f" 等 {len(diag['disabled'])} 个"
+        return f"文件路径命中任务源目录，但相关任务已关闭「webhook 联动」：{names}{more}"
+    if diag.get("missing_mount"):
+        names = "、".join(diag["missing_mount"][:5])
+        more = "" if len(diag["missing_mount"]) <= 5 else f" 等 {len(diag['missing_mount'])} 个"
+        return f"本地模式任务缺少挂载点（mount_path / cd2_mapping_path）配置，无法换算路径比对：{names}{more}"
+    if diag.get("empty_source"):
+        names = "、".join(diag["empty_source"][:5])
+        return f"任务未配置源目录，已跳过：{names}"
+    return "没有任何 STRM 任务的源目录覆盖该文件路径"
+
 async def process_cd2_notification(data: list, source: str = "webhook", raw_payload=None,
                                    replay_event_id: int = None, skip_dedup: bool = False,
                                    parent_event_id: int = None):
@@ -267,12 +285,17 @@ async def process_cd2_notification(data: list, source: str = "webhook", raw_payl
 
         # 第一步：纯字符串路径预匹配，零 CD2 API 开销
         matched_tasks = []
+        # 未命中诊断：分别记录「命中路径但 webhook 关闭 / 缺挂载点 / 缺源目录」
+        diag = {"disabled": [], "missing_mount": [], "empty_source": []}
         for task in strm_tasks:
-            if not task.get("webhook_enabled", True):
-                continue
+            task_name = task.get("name") or "未命名"
+            enabled = task.get("webhook_enabled", True)
 
             src_root = task.get("source_path") or task.get("source_dir")
-            if not src_root: continue
+            if not src_root:
+                if enabled:
+                    diag["empty_source"].append(task_name)
+                continue
 
             client_id = task.get("cd2_client_id")
             client_conf = all_clients.get(client_id, {})
@@ -287,13 +310,24 @@ async def process_cd2_notification(data: list, source: str = "webhook", raw_payl
             is_match = local_file_path.startswith(os.path.normpath(src_root)) or clean_cloud_path.startswith(os.path.normpath(src_root))
 
             if is_match:
-                matched_tasks.append((task, local_file_path))
+                if enabled:
+                    matched_tasks.append((task, local_file_path))
+                else:
+                    # 路径能命中，但因该任务关闭了 webhook 联动而被跳过
+                    diag["disabled"].append(task_name)
+            elif enabled and task.get("sync_mode") != "cd2_api" and not mapping_root:
+                # 本地模式缺挂载点：云路径无法换算成本地路径来比对
+                diag["missing_mount"].append(task_name)
 
         if not matched_tasks:
-            await log_task(task_id_ref, f"⏭️ 未匹配任何任务: {filename}")
-            log_audit("CD2联动", "未匹配", f"⏭️ 未命中任何 STRM 任务: {filename}", details=f"路径: {file_path}", level="WARN")
-            await ledger.update_event(event_id, status="unmatched", error_message="未命中任何 STRM 任务")
+            reason = _explain_unmatched(diag, has_tasks=bool(strm_tasks))
+            await log_task(task_id_ref, f"⏭️ 未匹配任何任务: {filename}（{reason}）")
+            log_audit("CD2联动", "未匹配", f"⏭️ 未命中任何 STRM 任务: {filename}", details=f"路径: {file_path} | 原因: {reason}", level="WARN")
+            await ledger.update_event(event_id, status="unmatched", error_message=reason)
             continue
+
+        # 记录本次事件命中的 STRM 同步任务配置 id，供「链接同步」按任务维度筛选联动记录
+        await ledger.add_strm_tasks(event_id, [t.get("id") for t, _ in matched_tasks])
 
         # 目录事件（此时只剩 rename：CD2 移动/重命名文件夹只报顶层、不含内容）：
         # 命中任务后才交给后台延迟展开云目录，避免未命中时的 API 开销

@@ -7,6 +7,7 @@
  * - 卡片拖拽排序（与整理任务一致）
  * - 新建/编辑/删除/复制任务
  * - 运行任务
+ * - 查看联动日志（就地弹窗，按 STRM 任务 id 精确筛选联动记录）
  * - 切换实时监控/定时扫描
  * - 完整编辑表单 Modal（Tab 分页，功能对齐全旧前端）
  */
@@ -14,6 +15,7 @@ import { ref, reactive, watch, onMounted } from 'vue'
 import { strmApi, configApi, clientsApi } from '@/api'
 import { useNotification, useConfirm, useDragSort } from '@/composables'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
+import StrmTaskLogsModal from '@/views/organizer/StrmTaskLogsModal.vue'
 import { EmptyState } from '@/components/common'
 import { DialogTitle } from '@/components/common'
 
@@ -415,6 +417,49 @@ async function handleRun(taskId: string) {
   }
 }
 
+// --- 任务日志（联动记录） ---
+/**
+ * 计算用于在「联动记录」里定位本任务事件的路由筛选关键词。
+ * 联动记录存的是 CD2 云路径（file_path），需把任务源目录换算成对应的云路径前缀：
+ * - cd2_api 模式：源目录本身就是云路径，直接使用；
+ * - 本地挂载模式：源目录在挂载点内，剥离挂载点前缀得到云端子路径。
+ */
+async function resolveLinkageSearchKey(task: any): Promise<string> {
+  const src = String(task?.source_path || task?.source_dir || '').trim()
+  if (!src) return ''
+  if (task?.sync_mode === 'cd2_api') return src
+  try {
+    const clients = await clientsApi.getClients()
+    const cd2s = (clients || []).filter((c: any) => c.type === 'cd2')
+    const client = task?.cd2_client_id
+      ? cd2s.find((c: any) => c.id === task.cd2_client_id)
+      : (cd2s.length === 1 ? cd2s[0] : null)
+    const mappingRoot = String(task?.cd2_mapping_path || client?.mount_path || '').trim().replace(/\/+$/, '')
+    if (mappingRoot && src.startsWith(mappingRoot)) {
+      const sub = src.slice(mappingRoot.length).replace(/\/+$/, '')
+      if (sub) return sub
+    }
+  } catch {
+    /* 取不到客户端配置时回退源目录 */
+  }
+  return src
+}
+
+// 联动日志弹窗状态
+const showTaskLogsModal = ref(false)
+const logsTaskId = ref('')
+const logsTaskName = ref('')
+const logsSourcePath = ref('')
+
+async function openTaskLogs(task: any) {
+  logsTaskId.value = task?.id || ''
+  logsTaskName.value = task?.name || ''
+  const key = await resolveLinkageSearchKey(task)
+  // 过短/根路径不用于回退筛选，避免命中全部事件
+  logsSourcePath.value = key && key !== '/' && key.length > 1 ? key : ''
+  showTaskLogsModal.value = true
+}
+
 async function toggleTaskMonitor(task: any, type: 'incremental' | 'scheduler') {
   const index = tasks.value.findIndex((t: any) => t.id === task.id)
   if (index === -1) return
@@ -591,6 +636,7 @@ onMounted(() => {
             <v-card-actions class="manage-card__actions" @click.stop>
               <v-spacer />
               <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-play-outline" @click="handleRun(task.id)">执行</v-btn>
+              <v-btn size="small" variant="tonal" color="info" prepend-icon="mdi-text-box-outline" @click="openTaskLogs(task)">日志</v-btn>
               <v-btn size="small" variant="tonal" color="info" prepend-icon="mdi-content-copy" @click="handleDuplicate(index)">复制</v-btn>
               <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click="handleDelete(index)">删除</v-btn>
             </v-card-actions>
@@ -892,6 +938,14 @@ onMounted(() => {
       :via="browsingVia"
       :title="browsingField === 'source_path' ? (browsingVia === 'cd2' ? '选择源目录 (CD2 云盘)' : '选择源目录') : '选择目标目录'"
       @select="onFolderSelected"
+    />
+
+    <!-- 任务联动日志（就地弹窗） -->
+    <StrmTaskLogsModal
+      v-model="showTaskLogsModal"
+      :task-id="logsTaskId"
+      :task-name="logsTaskName"
+      :source-path="logsSourcePath"
     />
   </v-container>
 </template>
