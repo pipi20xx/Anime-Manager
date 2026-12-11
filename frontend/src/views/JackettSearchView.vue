@@ -7,14 +7,14 @@
 import { ref, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { clientsApi, api } from '@/api'
-import { useNotification, useConfirm } from '@/composables'
+import { useNotification } from '@/composables'
 import { useNavigationStore } from '@/stores'
 import { MetaTag } from '@/components/common'
+import DownloadTaskDialog from '@/components/download/DownloadTaskDialog.vue'
 
 defineOptions({ name: 'JackettSearchView' })
 
-const { success, error: showError, info: showInfo } = useNotification()
-const { confirm } = useConfirm()
+const { error: showError, info: showInfo } = useNotification()
 const navStore = useNavigationStore()
 const router = useRouter()
 
@@ -22,7 +22,7 @@ const keyword = ref('')
 const loading = ref(false)
 const results = ref<any[]>([])
 const clients = ref<any[]>([])
-const selectedClientId = ref<string | null>(null)
+const downloadDialog = ref<InstanceType<typeof DownloadTaskDialog> | null>(null)
 const indexers = ref<any[]>([])
 const selectedIndexerId = ref<string>('all')
 
@@ -54,14 +54,6 @@ async function fetchIndexers() {
 async function fetchClients() {
   try {
     clients.value = await clientsApi.getClients()
-    if (clients.value.length > 0) {
-      const lastClient = localStorage.getItem('apm_jackett_last_client')
-      if (lastClient && clients.value.some((c: any) => c.id === lastClient)) {
-        selectedClientId.value = lastClient
-      } else {
-        selectedClientId.value = clients.value[0].id
-      }
-    }
   } catch (e) {
     console.error('Failed to fetch clients', e)
   }
@@ -88,31 +80,30 @@ async function handleSearch() {
   }
 }
 
-async function handleDownload(item: any) {
-  if (!selectedClientId.value) {
-    showError('请先选择下载客户端')
-    return
-  }
-  const ok = await confirm({
-    title: '确认下载',
-    content: `确定要下载「${item.title}」吗？`,
-    confirmColor: 'primary',
+function openDownload(item: any) {
+  downloadDialog.value?.open({
+    url: item.link,
+    title: item.title,
+    defaultTags: 'JackettSearch',
+    context: item,
   })
-  if (!ok) return
-  try {
-    const data = await clientsApi.manualDownload({
-      client_id: selectedClientId.value,
-      url: item.link,
-      tags: 'JackettSearch',
-    })
-    if (data.success) {
-      success('已添加到下载队列')
-    } else {
-      showError(data.message || '添加失败')
-    }
-  } catch (e: any) {
-    showError(e?.message || '请求失败')
-  }
+}
+
+async function pushDownload(p: {
+  clientId: string
+  url: string
+  savePath?: string
+  category?: string
+  tags?: string
+}) {
+  const data: any = await clientsApi.manualDownload({
+    client_id: p.clientId,
+    url: p.url,
+    save_path: p.savePath,
+    category: p.category,
+    tags: p.tags,
+  })
+  return { ok: !!data?.success, message: data?.message }
 }
 
 // ---------- 单条识别（与订阅补全共用同一套识别实现） ----------
@@ -171,9 +162,6 @@ watch(keyword, (v) => {
 })
 watch(selectedIndexerId, (v) => {
   if (v) localStorage.setItem('apm_jackett_last_indexer', v)
-})
-watch(selectedClientId, (v) => {
-  if (v) localStorage.setItem('apm_jackett_last_client', v)
 })
 
 onMounted(() => {
@@ -234,22 +222,11 @@ onMounted(() => {
           </template>
         </v-text-field>
         <v-row class="mt-2" align="center">
-          <v-col cols="6" md="6">
+          <v-col cols="12" md="6">
             <v-select
               v-model="selectedIndexerId"
               :items="indexers.map(i => ({ title: i.name, value: i.id }))"
               label="搜索范围"
-              variant="outlined"
-              density="compact"
-              hide-details
-            />
-          </v-col>
-          <v-col cols="6" md="6">
-            <v-select
-              v-if="clients.length > 0"
-              v-model="selectedClientId"
-              :items="clients.map(c => ({ title: c.name + ' (' + c.type + ')', value: c.id }))"
-              label="下载客户端"
               variant="outlined"
               density="compact"
               hide-details
@@ -327,7 +304,7 @@ onMounted(() => {
                   variant="tonal"
                   size="small"
                   prepend-icon="mdi-download"
-                  @click="handleDownload(item)"
+                  @click="openDownload(item)"
                 >
                   下载
                 </v-btn>
@@ -344,6 +321,8 @@ onMounted(() => {
         </v-card-text>
       </v-card>
     </template>
+
+    <DownloadTaskDialog ref="downloadDialog" :clients="clients" :submit="pushDownload" title="下载" />
   </v-container>
 </template>
 

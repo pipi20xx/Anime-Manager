@@ -9,10 +9,11 @@
  * - 删除单条 / 批量清除
  */
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
-import { subscriptionApi } from '@/api'
+import { subscriptionApi, clientsApi } from '@/api'
 import { api } from '@/api/client'
 import { useNotification, useConfirm } from '@/composables'
 import { EmptyState, DialogTitle, MetaTag } from '@/components/common'
+import DownloadTaskDialog from '@/components/download/DownloadTaskDialog.vue'
 
 const props = defineProps<{
   show: boolean
@@ -33,6 +34,7 @@ const LIMIT = 50
 
 const keyword = ref('')
 const selectedFeedIds = ref<number[]>([])
+const downloadDialog = ref<InstanceType<typeof DownloadTaskDialog> | null>(null)
 
 // 无限滚动
 const sentinelRef = ref<HTMLElement | null>(null)
@@ -178,6 +180,33 @@ function openSource(link: string | null | undefined) {
   window.open(link, '_blank', 'noopener,noreferrer')
 }
 
+/** 重新推送到下载器（复用共用下载弹框） */
+function openDownload(item: any) {
+  if (!item?.link) return
+  downloadDialog.value?.open({
+    url: item.link,
+    title: item.title,
+    context: item,
+  })
+}
+
+async function pushDownload(p: {
+  clientId: string
+  url: string
+  savePath?: string
+  category?: string
+  tags?: string
+}) {
+  const data: any = await clientsApi.manualDownload({
+    client_id: p.clientId,
+    url: p.url,
+    save_path: p.savePath,
+    category: p.category,
+    tags: p.tags,
+  })
+  return { ok: !!data?.success, message: data?.message }
+}
+
 // 筛选逻辑（前端过滤 feed_id，因为后端 history/all 不支持 feed_ids 筛选）
 const filteredItems = computed(() => {
   if (selectedFeedIds.value.length === 0) return items.value
@@ -296,6 +325,12 @@ const filteredItems = computed(() => {
                   @click="openSource(item.link)"
                 >来源</v-btn>
                 <v-btn
+                  v-if="item.link"
+                  size="small" variant="tonal" color="primary"
+                  prepend-icon="mdi-download"
+                  @click="openDownload(item)"
+                >重新推送</v-btn>
+                <v-btn
                   size="small" variant="tonal" color="error"
                   prepend-icon="mdi-delete-outline"
                   @click="deleteItem(item.guid || String(item.id))"
@@ -319,5 +354,7 @@ const filteredItems = computed(() => {
         <v-btn variant="tonal" prepend-icon="mdi-close" @click="$emit('update:show', false)">关闭</v-btn>
       </v-card-actions>
     </v-card>
+
+    <DownloadTaskDialog ref="downloadDialog" :submit="pushDownload" title="重新推送" />
   </v-dialog>
 </template>

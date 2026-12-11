@@ -14,6 +14,7 @@ import { api } from '@/api/client'
 import { subscriptionApi, clientsApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import { EmptyState, DialogTitle, MetaTag } from '@/components/common'
+import DownloadTaskDialog from '@/components/download/DownloadTaskDialog.vue'
 
 const props = defineProps<{
   show: boolean
@@ -35,11 +36,7 @@ const LIMIT = 50
 const selectedFeedIds = ref<number[]>([])
 const keyword = ref('')
 const clients = ref<any[]>([])
-const downloading = ref<Record<string, boolean>>({})
-
-const clientOptions = computed(() =>
-  (clients.value || []).map((c: any) => ({ title: c.name, value: c.id }))
-)
+const downloadDialog = ref<InstanceType<typeof DownloadTaskDialog> | null>(null)
 
 const feedOptions = computed(() =>
   (props.feeds || []).map((f: any) => ({ title: f.title || f.url, value: f.id }))
@@ -143,14 +140,29 @@ function getMediaTypeLabel(type: string | null | undefined): string {
   return type || ''
 }
 
-async function handleDownload(item: any, clientId: string) {
-  downloading.value[item.guid] = true
-  try {
-    const data: any = await api.post('/api/clients/download', { client_id: clientId, url: item.link, title: item.title })
-    if (data?.success) success(data.message || '下载已推送')
-    else showError(data?.message || '推送失败')
-  } catch { showError('请求失败') }
-  finally { downloading.value[item.guid] = false }
+function openDownload(item: any) {
+  downloadDialog.value?.open({
+    url: item.link,
+    title: item.raw_title || item.title,
+    context: item,
+  })
+}
+
+async function pushDownload(p: {
+  clientId: string
+  url: string
+  savePath?: string
+  category?: string
+  tags?: string
+}) {
+  const data: any = await clientsApi.manualDownload({
+    client_id: p.clientId,
+    url: p.url,
+    save_path: p.savePath,
+    category: p.category,
+    tags: p.tags,
+  })
+  return { ok: !!data?.success, message: data?.message }
 }
 
 async function handleToggleHistory(item: any, isAdd: boolean) {
@@ -307,16 +319,7 @@ async function handleClearHistory() {
             <div class="d-flex align-center justify-space-between flex-wrap ga-2 mt-2">
               <span class="text-caption text-medium-emphasis font-mono">{{ formatPubDate(item.pub_date) }}</span>
               <div class="d-flex align-center ga-1 flex-shrink-0">
-                <v-menu v-if="clientOptions.length > 0">
-                  <template #activator="{ props: menuProps }">
-                    <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-download" v-bind="menuProps">手动下载</v-btn>
-                  </template>
-                  <v-list density="compact" min-width="160">
-                    <v-list-item v-for="c in clientOptions" :key="c.value" @click="handleDownload(item, c.value)">
-                      <v-list-item-title>{{ c.title }}</v-list-item-title>
-                    </v-list-item>
-                  </v-list>
-                </v-menu>
+                <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-download" @click="openDownload(item)">手动下载</v-btn>
                 <v-btn
                   size="small" variant="tonal"
                   :color="item.is_downloaded ? 'warning' : 'success'"
@@ -344,5 +347,7 @@ async function handleClearHistory() {
         <v-btn variant="tonal" prepend-icon="mdi-close" @click="$emit('update:show', false)">关闭</v-btn>
       </v-card-actions>
     </v-card>
+
+    <DownloadTaskDialog ref="downloadDialog" :clients="clients" :submit="pushDownload" title="手动下载" />
   </v-dialog>
 </template>
