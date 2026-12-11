@@ -3,7 +3,7 @@
  * TasksTab — 整理任务
  *
  * 卡片网格展示整理任务列表
- * 操作: 添加 / 编辑 / 复制 / 删除 / 执行 / 切换监控
+ * 操作: 添加 / 编辑 / 复制 / 删除 / 执行 / 日志 / 切换监控
  */
 import { ref, reactive } from 'vue'
 import { organizerApi } from '@/api'
@@ -11,6 +11,7 @@ import { useNotification, useConfirm, useDragSort } from '@/composables'
 import { getGlobalFlag } from '@/utils/globalConfig'
 import TaskEditModal from './TaskEditModal.vue'
 import ExecutionLogModal from './ExecutionLogModal.vue'
+import TaskLogsModal from './TaskLogsModal.vue'
 import { EmptyState } from '@/components/common'
 
 defineOptions({ name: 'TasksTab' })
@@ -365,6 +366,15 @@ async function requestRunTask(task: any) {
   }
   // null = 用户点击 X 关闭，不执行任何操作
 }
+
+// --- 任务日志（按任务名称查看任务中心里的相关执行记录） ---
+const showTaskLogsModal = ref(false)
+const logsTaskName = ref('')
+
+function openTaskLogs(task: any) {
+  logsTaskName.value = task?.name || ''
+  showTaskLogsModal.value = true
+}
 </script>
 
 <template>
@@ -449,6 +459,7 @@ async function requestRunTask(task: any) {
           <v-card-actions class="manage-card__actions">
             <v-spacer />
             <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-play-outline" @click.stop="requestRunTask(task)">执行</v-btn>
+            <v-btn size="small" variant="tonal" color="info" prepend-icon="mdi-text-box-outline" @click.stop="openTaskLogs(task)">日志</v-btn>
             <v-btn size="small" variant="tonal" color="info" prepend-icon="mdi-content-copy" @click.stop="duplicateTask(index)">复制</v-btn>
             <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click.stop="deleteTask(index)">删除</v-btn>
           </v-card-actions>
@@ -476,6 +487,12 @@ async function requestRunTask(task: any) {
       :scanning-status="scanningStatus"
       :target-dir="currentTask?.target_dir || ''"
       @commit="commitBatch"
+    />
+
+    <!-- 任务日志列表弹窗（查看该任务在任务中心的相关执行记录） -->
+    <TaskLogsModal
+      v-model="showTaskLogsModal"
+      :task-name="logsTaskName"
     />
   </div>
 </template>
