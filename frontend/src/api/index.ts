@@ -5,6 +5,17 @@ export { api, apiFetch } from './client'
 export { authApi } from './auth'
 export { exploreApi } from './explore'
 export { anibtApi } from './anibt'
+export { resourceApi } from './resource'
+export type {
+  ResourceCandidate,
+  ResourceFile,
+  ResourceManifest,
+  ResourceFileOverride,
+  ResourcePrepareResult,
+  ResourceDownloadItem,
+  ResourceDownloadRequest,
+  ResourceDownloadResult,
+} from './resource'
 export type {
   AniBtSeed,
   AniBtGroup,

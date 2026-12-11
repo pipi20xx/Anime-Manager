@@ -122,7 +122,7 @@ __version__ = _get_version()
 # Import Routers
 from routers import (
     recognition, organizer, cache, strm, config,
-    system, clients, rss, subscriptions, tmdb, bangumi, webhook, webhook_ledger, tmdb_full, explore, priority, calendar, auth, health, user_mapping, task_history, scheduler, assistant, sytmdb, file_hashes, appearance, font_manager, tmdb_blocklist, cd2, notifications, season_split, anibt
+    system, clients, rss, subscriptions, tmdb, bangumi, webhook, webhook_ledger, tmdb_full, explore, priority, calendar, auth, health, user_mapping, task_history, scheduler, assistant, sytmdb, file_hashes, appearance, font_manager, tmdb_blocklist, cd2, notifications, season_split, anibt, resource
 )
 from subscription_history import api as subscription_history_api
 
@@ -171,6 +171,7 @@ app.include_router(appearance.router)
 app.include_router(font_manager.router)
 app.include_router(season_split.router, prefix="/api")
 app.include_router(anibt.router, prefix="/api")
+app.include_router(resource.router, prefix="/api")
 app.include_router(subscription_history_api.router)
 
 # --- API Audit & Security Middleware ---

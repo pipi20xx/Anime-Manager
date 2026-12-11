@@ -12,11 +12,12 @@
  *
  * submit 回调返回 { ok, message }；ok=true 时自动提示成功并关闭。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { clientsApi } from '@/api'
 import { useNotification } from '@/composables'
 import { DialogTitle } from '@/components/common'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
+import ResourceProcessDialog from './ResourceProcessDialog.vue'
 
 defineOptions({ name: 'DownloadTaskDialog' })
 
@@ -72,6 +73,7 @@ const context = ref<unknown>(undefined)
 const pathTouched = ref(false)
 
 const showFolderBrowser = ref(false)
+const processDialog = ref<InstanceType<typeof ResourceProcessDialog> | null>(null)
 
 const effectiveClients = computed<any[]>(() =>
   props.clients?.length ? props.clients : clientList.value,
@@ -185,6 +187,22 @@ async function confirm() {
   }
 }
 
+async function openProcess() {
+  const ctx: any = context.value || {}
+  const current = {
+    title: resourceTitle.value || ctx.title || '',
+    link: resourceUrl.value || ctx.link || '',
+    description: ctx.description || null,
+    guid: ctx.guid || null,
+    fallback_link: ctx.fallback_link || null,
+    size: ctx.size ?? null,
+  }
+  // 单条进入处理（批量在资源搜索页勾选后走各自的批量入口）
+  show.value = false
+  await nextTick()
+  processDialog.value?.open([current])
+}
+
 defineExpose({ open, close })
 </script>
 
@@ -239,6 +257,9 @@ defineExpose({ open, close })
       <v-divider />
       <v-card-actions class="pa-4">
         <v-spacer />
+        <v-btn variant="tonal" prepend-icon="mdi-tune-variant" :disabled="busy" @click="openProcess">
+          进入处理
+        </v-btn>
         <v-btn variant="tonal" prepend-icon="mdi-close" :disabled="busy" @click="close">取消</v-btn>
         <v-btn variant="tonal" color="primary" prepend-icon="mdi-download" :loading="busy" :disabled="!clientId" @click="confirm">
           确认下载
@@ -255,4 +276,7 @@ defineExpose({ open, close })
     :initial-path="savePath"
     @select="onFolderSelected"
   />
+
+  <!-- 通用资源处理（进入处理） -->
+  <ResourceProcessDialog ref="processDialog" />
 </template>

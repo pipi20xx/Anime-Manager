@@ -4,13 +4,14 @@
  *
  * 功能: 全网资源聚合搜索与下载
  */
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { clientsApi, api } from '@/api'
 import { useNotification } from '@/composables'
 import { useNavigationStore } from '@/stores'
 import { MetaTag, EmptyState } from '@/components/common'
 import DownloadTaskDialog from '@/components/download/DownloadTaskDialog.vue'
+import ResourceProcessDialog from '@/components/download/ResourceProcessDialog.vue'
 
 defineOptions({ name: 'JackettSearchView' })
 
@@ -24,6 +25,9 @@ const results = ref<any[]>([])
 const searched = ref(false)
 const clients = ref<any[]>([])
 const downloadDialog = ref<InstanceType<typeof DownloadTaskDialog> | null>(null)
+const processDialog = ref<InstanceType<typeof ResourceProcessDialog> | null>(null)
+// 批量处理：在搜索结果里提前勾选
+const selectedKeys = ref<Set<string>>(new Set())
 const indexers = ref<any[]>([])
 const selectedIndexerId = ref<string>('all')
 
@@ -66,6 +70,7 @@ async function handleSearch() {
   loading.value = true
   recognizedMap.value = {}
   recognizingKey.value = null
+  selectedKeys.value = new Set()
   try {
     const data = await api.get<any[]>('/api/jackett/search', {
       params: { keyword: kw, indexer: selectedIndexerId.value },
@@ -86,6 +91,45 @@ function openDownload(item: any) {
     defaultTags: 'JackettSearch',
     context: item,
   })
+}
+
+// ---------- 批量处理：搜索结果提前勾选 ----------
+const selectedResults = computed<any[]>(() =>
+  results.value.filter((it: any) => selectedKeys.value.has(itemKey(it))),
+)
+
+function isRowSelected(item: any): boolean {
+  return selectedKeys.value.has(itemKey(item))
+}
+
+function toggleRow(item: any, value?: boolean | null) {
+  const key = itemKey(item)
+  const next = new Set(selectedKeys.value)
+  const on = value === undefined ? !next.has(key) : !!value
+  if (on) next.add(key)
+  else next.delete(key)
+  selectedKeys.value = next
+}
+
+function selectAllRows() {
+  selectedKeys.value = new Set(results.value.map((it: any) => itemKey(it)))
+}
+
+function clearRows() {
+  selectedKeys.value = new Set()
+}
+
+function openBatchProcess() {
+  const list = selectedResults.value.map((it: any) => ({
+    title: it.title,
+    link: it.link,
+    description: it.description || null,
+    guid: it.guid || null,
+    fallback_link: it.fallback_link || null,
+    size: it.size ?? null,
+  }))
+  if (!list.length) return
+  processDialog.value?.open(list)
 }
 
 async function pushDownload(p: {
@@ -244,9 +288,36 @@ onMounted(() => {
 
     <template v-else>
       <div v-if="results.length > 0" class="d-flex flex-column ga-3">
+        <!-- 批量选择工具条 -->
+        <v-card class="glass-card pa-3" flat>
+          <div class="d-flex align-center ga-3 flex-wrap">
+            <v-chip size="small" variant="tonal">已选 {{ selectedResults.length }} / {{ results.length }}</v-chip>
+            <v-spacer />
+            <v-btn size="small" variant="text" @click="selectAllRows">全选</v-btn>
+            <v-btn size="small" variant="text" @click="clearRows">清空</v-btn>
+            <v-btn
+              size="small"
+              variant="tonal"
+              color="primary"
+              prepend-icon="mdi-tune-variant"
+              :disabled="!selectedResults.length"
+              @click="openBatchProcess"
+            >
+              批量处理（{{ selectedResults.length }}）
+            </v-btn>
+          </div>
+        </v-card>
+
         <v-card v-for="item in results" :key="item.guid" class="glass-card hover-lift" variant="flat">
           <v-card-text class="pa-4">
             <div class="d-flex align-start justify-space-between ga-3">
+              <v-checkbox
+                :model-value="isRowSelected(item)"
+                density="compact"
+                hide-details
+                class="flex-shrink-0 mt-1"
+                @update:model-value="(v) => toggleRow(item, v)"
+              />
               <div class="flex-grow-1 min-width-0">
                 <div class="text-subtitle-1 font-weight-bold text-truncate-2" :title="item.title">{{ item.title }}</div>
                 <div v-if="item.description" class="text-body-2 text-medium-emphasis mt-1" style="line-height: 1.5; word-break: break-all">{{ item.description }}</div>
@@ -333,6 +404,7 @@ onMounted(() => {
     </template>
 
     <DownloadTaskDialog ref="downloadDialog" :clients="clients" :submit="pushDownload" title="下载" />
+    <ResourceProcessDialog ref="processDialog" />
   </v-container>
 </template>
 
