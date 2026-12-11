@@ -93,20 +93,26 @@ class PostProcessor:
             current_logs.extend(v_logs)
 
         # [New] Step 4.5: 合集增强模式 (Config Controlled)
-        # [Note] 只有在特权提取未命中时才执行合集增强
-        if batch_enhancement and not meta_obj.begin_episode:
-             from .batch_helper import BatchHelper
-             s, e, b_logs = BatchHelper.analyze_filename(input_name)
-             if s is not None and e is not None:
-                 meta_obj.is_batch = True
-                 meta_obj.begin_episode = s
-                 meta_obj.end_episode = e
-                 current_logs.extend(b_logs)
-                 current_logs.append(f"┣ [BatchHelper] 增强模式覆盖生效: E{s}-E{e}")
-                 # Override Type to TV if it was MOVIE
-                 if meta_obj.type == MediaType.MOVIE:
-                     meta_obj.type = MediaType.TV
-                     if not meta_obj.begin_season: meta_obj.begin_season = 1
+        # [Note] 特权规则锁定的集数 (episode_locked) 不参与合集增强覆盖；
+        #        其余情况即使已回捞到单集号，也允许 BatchHelper 用明确的合集区间覆盖，
+        #        修复 [01-24(73-96) 合集] 这类 anitopy 无法解析区间、单集回捞误抓 01 的场景。
+        if batch_enhancement and not meta_obj.episode_locked:
+            from .batch_helper import BatchHelper
+            s, e, b_logs = BatchHelper.analyze_filename(input_name)
+            if s is not None and e is not None and s < e:
+                # 已有单集号时，仅当文件名含明确合集特征（合集词 / 方括号区间）才覆盖，避免误伤普通单集
+                has_batch_kw = bool(re.search(r"合集|全集|Batch|Collection|合訂|全\d+集", input_name, re.I))
+                has_bracket_range = bool(re.search(r"[\[【]\s*\d{1,3}\s*[-~]\s*\d{1,3}", input_name))
+                if meta_obj.begin_episode is None or has_batch_kw or has_bracket_range:
+                    meta_obj.is_batch = True
+                    meta_obj.begin_episode = s
+                    meta_obj.end_episode = e
+                    current_logs.extend(b_logs)
+                    current_logs.append(f"┣ [BatchHelper] 增强模式覆盖生效: E{s}-E{e}")
+                    # Override Type to TV if it was MOVIE
+                    if meta_obj.type == MediaType.MOVIE:
+                        meta_obj.type = MediaType.TV
+                        if not meta_obj.begin_season: meta_obj.begin_season = 1
 
         # --- STEP 5: 标题剥离提纯 ---
         current_logs.append(f"┃")
