@@ -45,8 +45,13 @@ async def list_events(
 async def stats(
     start_time: Optional[datetime] = Query(None),
     end_time: Optional[datetime] = Query(None),
+    event_type: Optional[str] = Query(None, description="事件类型过滤"),
+    keyword: Optional[str] = Query(None, description="番剧名/资源标题/订阅名 模糊搜索"),
 ):
-    return await SubscriptionHistoryService.stats(start_time=start_time, end_time=end_time)
+    return await SubscriptionHistoryService.stats(
+        start_time=start_time, end_time=end_time,
+        event_type=event_type, keyword=keyword,
+    )
 
 
 @router.get("/events/{event_id}", summary="订阅历史事件详情")

@@ -425,6 +425,17 @@ async def get_all_rule_history(
         rules = await db.all(Rule)
         rule_map = {r.id: r.name for r in rules}
 
+        # 1.1 构建 download_client_id -> 下载器名称 映射
+        client_map: Dict[str, str] = {}
+        try:
+            from clients.manager import ClientManager
+            for c in ClientManager.get_all_clients():
+                cid = c.get("id")
+                if cid:
+                    client_map[cid] = c.get("name") or cid
+        except Exception:
+            pass
+
         # 2. 构建查询
         stmt = select(DownloadHistory)
 
@@ -479,6 +490,7 @@ async def get_all_rule_history(
             else:
                 data['rule_name'] = "手动记录"
             data['link'] = item_map.get(h.guid)
+            data['download_client_name'] = client_map.get(h.download_client_id) if h.download_client_id else None
             result.append(data)
 
         return {"items": result, "total": total}

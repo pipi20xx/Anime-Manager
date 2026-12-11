@@ -8,7 +8,7 @@
  * - 统计：按事件类型 + 按番 TOP
  * - 详情：完整快照（规格、订阅设置、下载、来源）
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { subscriptionApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
@@ -54,6 +54,7 @@ interface HistoryEvent {
   torrent_filename?: string | null
   torrent_size?: number | null
   client_id?: string | null
+  client_name?: string | null
   save_path?: string | null
   download_state?: string | null
   error_message?: string | null
@@ -137,6 +138,8 @@ async function fetchHistory() {
 async function fetchStats() {
   try {
     const p: Record<string, any> = {}
+    if (filters.value.keyword) p.keyword = filters.value.keyword.trim()
+    if (filters.value.event_type) p.event_type = filters.value.event_type
     if (filters.value.start_date) p.start_time = `${filters.value.start_date}T00:00:00`
     if (filters.value.end_date) p.end_time = `${filters.value.end_date}T23:59:59`
     stats.value = await subscriptionApi.getSubscriptionHistoryStats(p)
@@ -151,8 +154,18 @@ function doSearch() {
 
 function resetFilters() {
   filters.value = { keyword: '', event_type: '', start_date: '', end_date: '' }
-  doSearch()
 }
+
+// 筛选条件变化自动生效（防抖，无需手动点「查询」）
+let filterDebounce: ReturnType<typeof setTimeout> | null = null
+watch(filters, () => {
+  if (filterDebounce) clearTimeout(filterDebounce)
+  filterDebounce = setTimeout(doSearch, 400)
+}, { deep: true })
+
+onBeforeUnmount(() => {
+  if (filterDebounce) clearTimeout(filterDebounce)
+})
 
 // 详情
 const showDetail = ref(false)
@@ -217,35 +230,30 @@ defineExpose({ fetchHistory, fetchStats })
 <template>
   <div>
     <!-- 筛选栏 -->
-    <v-card class="mb-3" variant="tonal">
-      <v-card-text class="pa-3">
-        <v-row density="compact" align="center">
-          <v-col cols="12" sm="3">
-            <v-text-field
-              v-model="filters.keyword" label="搜索番剧 / 资源标题 / 订阅名"
-              variant="outlined" density="compact" hide-details clearable
-              prepend-inner-icon="mdi-magnify" @keyup.enter="doSearch"
-            />
-          </v-col>
-          <v-col cols="6" sm="2">
-            <v-select v-model="filters.event_type" :items="eventTypeItems" label="事件类型"
-              variant="outlined" density="compact" hide-details />
-          </v-col>
-          <v-col cols="6" sm="2">
-            <v-text-field v-model="filters.start_date" label="开始日期" type="date"
-              variant="outlined" density="compact" hide-details />
-          </v-col>
-          <v-col cols="6" sm="2">
-            <v-text-field v-model="filters.end_date" label="结束日期" type="date"
-              variant="outlined" density="compact" hide-details />
-          </v-col>
-          <v-col cols="12" sm="3" class="d-flex justify-end ga-2">
-            <v-btn variant="tonal" prepend-icon="mdi-refresh" @click="resetFilters">重置</v-btn>
-            <v-btn color="primary" variant="tonal" prepend-icon="mdi-magnify" @click="doSearch">查询</v-btn>
-          </v-col>
-        </v-row>
-      </v-card-text>
-    </v-card>
+    <v-row density="compact" align="center" class="mb-3">
+      <v-col cols="12" sm="3">
+        <v-text-field
+          v-model="filters.keyword" label="搜索番剧 / 资源标题 / 订阅名"
+          variant="outlined" density="compact" hide-details clearable
+          prepend-inner-icon="mdi-magnify" @keyup.enter="doSearch"
+        />
+      </v-col>
+      <v-col cols="6" sm="2">
+        <v-select v-model="filters.event_type" :items="eventTypeItems" label="事件类型"
+          variant="outlined" density="compact" hide-details />
+      </v-col>
+      <v-col cols="6" sm="2">
+        <v-text-field v-model="filters.start_date" label="开始日期" type="date"
+          variant="outlined" density="compact" hide-details />
+      </v-col>
+      <v-col cols="6" sm="2">
+        <v-text-field v-model="filters.end_date" label="结束日期" type="date"
+          variant="outlined" density="compact" hide-details />
+      </v-col>
+      <v-col cols="12" sm="3" class="d-flex justify-end ga-2">
+        <v-btn variant="tonal" prepend-icon="mdi-filter-off-outline" @click="resetFilters">重置</v-btn>
+      </v-col>
+    </v-row>
 
     <!-- 统计 -->
     <div class="d-flex flex-wrap ga-2 mb-3">
@@ -263,7 +271,7 @@ defineExpose({ fetchHistory, fetchStats })
         class="org-history-item glass-card mb-3 pa-4 cursor-pointer"
         @click="openDetail(row)"
       >
-        <!-- 头部：海报 + 番剧名 + 类型 + 季集 + 时间 -->
+        <!-- 头部：海报 + 番剧名 + 类型 + 时间 -->
         <div class="d-flex align-start justify-space-between ga-3">
           <div class="d-flex align-center ga-3 flex-grow-1 min-width-0">
             <v-avatar v-if="row.poster_path" size="52" rounded class="flex-shrink-0">
@@ -284,13 +292,13 @@ defineExpose({ fetchHistory, fetchStats })
             </div>
           </div>
           <div class="d-flex align-center ga-2 flex-shrink-0">
-            <v-chip size="small" variant="tonal" label>{{ seasonEpisode(row) }}</v-chip>
             <span class="text-caption">{{ fmtTime(row.event_at) }}</span>
           </div>
         </div>
 
         <!-- 规格/来源信息 -->
         <div class="d-flex ga-2 flex-wrap align-center mt-3">
+          <v-chip size="x-small" variant="tonal" label>{{ seasonEpisode(row) }}</v-chip>
           <v-chip v-if="row.resolution" size="x-small" variant="tonal" color="primary" label>{{ row.resolution }}</v-chip>
           <v-chip v-if="row.team" size="x-small" variant="tonal" label>{{ row.team }}</v-chip>
           <v-chip v-if="row.source" size="x-small" variant="tonal" label>{{ row.source }}</v-chip>
@@ -298,6 +306,9 @@ defineExpose({ fetchHistory, fetchStats })
           <v-chip v-if="row.quality_score" size="x-small" variant="tonal" color="brown" label>分 {{ row.quality_score }}</v-chip>
           <v-chip v-if="row.info_hash" size="x-small" variant="tonal" label :title="row.info_hash">
             <v-icon start size="12">mdi-fingerprint</v-icon>{{ shortHash(row.info_hash) }}<span v-if="row.torrent_size"> · {{ fmtSize(row.torrent_size) }}</span>
+          </v-chip>
+          <v-chip v-if="row.client_name || row.client_id" size="x-small" variant="tonal" label :title="row.client_id || ''">
+            {{ row.client_name || row.client_id }}
           </v-chip>
           <v-chip size="x-small" variant="tonal" color="grey" label>{{ TRIGGER_LABEL[row.trigger || ''] || row.trigger || '-' }}</v-chip>
           <v-chip v-if="row.subscription_title" size="x-small" variant="tonal" color="info" label>{{ row.subscription_title }}</v-chip>
@@ -337,6 +348,7 @@ defineExpose({ fetchHistory, fetchStats })
             <v-col cols="6"><div class="text-caption">规格</div><div>{{ [detail.resolution, detail.team, detail.source, detail.video_encode, detail.audio_encode, detail.subtitle].filter(Boolean).join(' · ') || '-' }}</div></v-col>
             <v-col cols="6"><div class="text-caption">质量分</div><div>{{ detail.quality_score ?? 0 }}</div></v-col>
             <v-col cols="12"><div class="text-caption">种子</div><div class="text-caption">{{ detail.info_hash || '无' }} <span v-if="detail.torrent_size">· {{ fmtSize(detail.torrent_size) }}</span> <span v-if="detail.torrent_filename">· {{ detail.torrent_filename }}</span></div></v-col>
+            <v-col cols="6"><div class="text-caption">下载器</div><div class="text-caption">{{ detail.client_name || detail.client_id || '-' }}</div></v-col>
             <v-col cols="6"><div class="text-caption">保存路径</div><div class="text-caption">{{ detail.save_path || '-' }}</div></v-col>
             <v-col cols="6"><div class="text-caption">来源</div><div class="text-caption">{{ TRIGGER_LABEL[detail.trigger || ''] || detail.trigger || '-' }}<span v-if="detail.feed_id"> · 源#{{ detail.feed_id }}</span></div></v-col>
             <v-col v-if="detail.error_message" cols="12"><div class="text-caption text-error">错误：{{ detail.error_message }}</div></v-col>

@@ -242,7 +242,7 @@ const filteredItems = computed(() => {
                 </MetaTag>
                 <!-- 下载器 -->
                 <MetaTag v-if="item.download_client_id" label="下载器" class="meta-tag meta-tag--source">
-                  {{ item.download_client_id }}
+                  {{ item.download_client_name || item.download_client_id }}
                 </MetaTag>
                 <!-- 失败次数 -->
                 <MetaTag v-if="item.fail_count && item.fail_count > 0" label="失败次数" class="meta-tag meta-tag--not-downloaded">

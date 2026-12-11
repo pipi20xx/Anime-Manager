@@ -224,7 +224,7 @@ class SubscriptionHistoryService:
 
     @staticmethod
     async def enrich_events(rows: List[SubscriptionHistoryEvent]) -> List[Dict[str, Any]]:
-        """把事件的种子文件名/大小从 torrent_manifest 补全（info_hash 关联）。"""
+        """把事件的种子文件名/大小从 torrent_manifest 补全（info_hash 关联），并补全下载器名称。"""
         hashes = [r.info_hash for r in rows if getattr(r, "info_hash", None)]
         manifests = {}
         if hashes:
@@ -235,9 +235,23 @@ class SubscriptionHistoryService:
                 )
             manifests = {m.info_hash: m for m in (ms or [])}
 
+        # 下载器 ID -> 名称 映射（用于展示，配置变更/删除时回退为空）
+        client_map: Dict[str, str] = {}
+        try:
+            from clients.manager import ClientManager
+            for c in ClientManager.get_all_clients():
+                cid = c.get("id")
+                if cid:
+                    client_map[cid] = c.get("name") or cid
+        except Exception:
+            pass
+
         out: List[Dict[str, Any]] = []
         for r in rows:
             d = r.model_dump()
+            # 下载器名称
+            cid = d.get("client_id")
+            d["client_name"] = client_map.get(cid) if cid else None
             h = getattr(r, "info_hash", None)
             m = manifests.get(h) if h else None
             if m:
@@ -273,13 +287,34 @@ class SubscriptionHistoryService:
                 return 0
 
     @staticmethod
-    async def stats(start_time: Optional[datetime] = None, end_time: Optional[datetime] = None) -> Dict[str, Any]:
-        async with db.session_scope():
-            stmt = select(SubscriptionHistoryEvent.event_type, func.count()).group_by(SubscriptionHistoryEvent.event_type)
+    async def stats(
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
+        event_type: Optional[str] = None,
+        keyword: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        from sqlalchemy import or_
+
+        def _apply(stmt):
+            """把当前筛选条件（时间 / 事件类型 / 关键词）应用到统计语句。"""
             if start_time is not None:
                 stmt = stmt.where(SubscriptionHistoryEvent.event_at >= start_time)
             if end_time is not None:
                 stmt = stmt.where(SubscriptionHistoryEvent.event_at <= end_time)
+            if event_type:
+                stmt = stmt.where(SubscriptionHistoryEvent.event_type == event_type)
+            if keyword and keyword.strip():
+                like = f"%{keyword.strip()}%"
+                stmt = stmt.where(or_(
+                    SubscriptionHistoryEvent.anime_title.ilike(like),
+                    SubscriptionHistoryEvent.release_title.ilike(like),
+                    SubscriptionHistoryEvent.subscription_title.ilike(like),
+                ))
+            return stmt
+
+        async with db.session_scope():
+            stmt = select(SubscriptionHistoryEvent.event_type, func.count()).group_by(SubscriptionHistoryEvent.event_type)
+            stmt = _apply(stmt)
             rows = (await db.execute(stmt)).all()
             by_type = {r[0]: int(r[1]) for r in rows if r and r[0]}
 
@@ -299,10 +334,7 @@ class SubscriptionHistoryService:
                 .order_by(func.count().desc())
                 .limit(10)
             )
-            if start_time is not None:
-                top_stmt = top_stmt.where(SubscriptionHistoryEvent.event_at >= start_time)
-            if end_time is not None:
-                top_stmt = top_stmt.where(SubscriptionHistoryEvent.event_at <= end_time)
+            top_stmt = _apply(top_stmt)
             top_rows = (await db.execute(top_stmt)).all()
             top = [
                 {"title": r[0], "tmdb_id": r[1], "bgm_id": r[2], "count": int(r[3])}
