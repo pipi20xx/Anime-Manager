@@ -176,11 +176,11 @@ function isMagnetLink(link: string | null | undefined): boolean {
 
 function openSource(link: string | null | undefined) {
   if (!link) return
-  // 磁力链交给系统下载器，http(s) 用新标签页打开
+  // 磁力链交给系统处理，http(s) 用新标签页打开
   window.open(link, '_blank', 'noopener,noreferrer')
 }
 
-/** 重新推送到下载器（复用共用下载弹框） */
+/** 重新推送到下载客户端（复用共用下载弹框） */
 function openDownload(item: any) {
   if (!item?.link) return
   downloadDialog.value?.open({
@@ -269,8 +269,8 @@ const filteredItems = computed(() => {
                 <MetaTag v-if="item.feed_id" label="订阅源" class="meta-tag meta-tag--feed">
                   {{ feedNameMap[item.feed_id] || `Feed #${item.feed_id}` }}
                 </MetaTag>
-                <!-- 下载器 -->
-                <MetaTag v-if="item.download_client_id" label="下载器" class="meta-tag meta-tag--source">
+                <!-- 下载客户端 -->
+                <MetaTag v-if="item.download_client_id" label="下载客户端" class="meta-tag meta-tag--source">
                   {{ item.download_client_name || item.download_client_id }}
                 </MetaTag>
                 <!-- 失败次数 -->

@@ -672,7 +672,7 @@ class NotificationRenderer:
             f"📌 <b>项目：</b>{name}\n"
             f"❌ <b>状态：</b>{status}\n"
             f"📁 <b>路径：</b><code>{file_path}</code>\n\n"
-            f"请检查硬盘挂载状态或下载器 Cookie 是否有效。"
+            f"请检查硬盘挂载状态或下载客户端 Cookie 是否有效。"
         )
 
     def _render_calendar_daily(self, n: "Notification") -> str:
@@ -681,7 +681,7 @@ class NotificationRenderer:
         lines = d.get("lines", [])
         sections = [header]
         sections.extend(lines)
-        sections.append("\n记得及时检查下载器状态哦~")
+        sections.append("\n记得及时检查下载客户端状态哦~")
         return "\n".join(sections)
 
     def _render_daily_summary(self, n: "Notification") -> str:

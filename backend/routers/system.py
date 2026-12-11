@@ -293,11 +293,11 @@ async def get_open_api_endpoint(request: Request):
 
 @router.post("/stalled_check", summary="手动触发死种超时清理")
 async def trigger_stalled_check():
-    """立即执行一次下载器死种巡检"""
+    """立即执行一次下载客户端死种巡检"""
     try:
         # 直接等待执行完成，并返回结果
         await check_stalled_downloads()
-        return {"status": "success", "message": "已完成下载器死种超时清理巡检"}
+        return {"status": "success", "message": "已完成下载客户端死种超时清理巡检"}
     except Exception as e:
         raise HTTPException(500, detail=str(e))
 

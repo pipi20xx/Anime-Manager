@@ -110,7 +110,7 @@ def group_torrents_by_path(
     results: List[Dict[str, Any]] = []
 
     for rule in rules:
-        # ── 规则指定了下载器，且不是当前下载器 → 跳过 ──
+        # ── 规则指定了下载客户端，且不是当前下载客户端 → 跳过 ──
         rule_client_id = rule.get("client_id", "")
         if rule_client_id and client_id and rule_client_id != client_id:
             continue

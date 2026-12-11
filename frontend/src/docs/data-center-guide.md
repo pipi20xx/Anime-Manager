@@ -22,7 +22,7 @@
 | **filter_rules** | RSS 包含/排除等过滤规则 |
 | **rules** | 识别引擎正则与自定义规则 |
 | **secondary_rules** | 自动分类与分库逻辑配置 |
-| **download_history** | 下载器的任务执行历史 |
+| **download_history** | 下载客户端的任务执行历史 |
 | **blacklist** | 识别排除黑名单关键词 |
 | **subscription_templates** | 订阅预设模板 |
 | **discover_cache** | 系统发现页（趋势/热门/搜索）的临时数据缓存 |

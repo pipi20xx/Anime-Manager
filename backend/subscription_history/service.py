@@ -224,7 +224,7 @@ class SubscriptionHistoryService:
 
     @staticmethod
     async def enrich_events(rows: List[SubscriptionHistoryEvent]) -> List[Dict[str, Any]]:
-        """把事件的种子文件名/大小从 torrent_manifest 补全（info_hash 关联），并补全下载器名称。"""
+        """把事件的种子文件名/大小从 torrent_manifest 补全（info_hash 关联），并补全下载客户端名称。"""
         hashes = [r.info_hash for r in rows if getattr(r, "info_hash", None)]
         manifests = {}
         if hashes:
@@ -235,7 +235,7 @@ class SubscriptionHistoryService:
                 )
             manifests = {m.info_hash: m for m in (ms or [])}
 
-        # 下载器 ID -> 名称 映射（用于展示，配置变更/删除时回退为空）
+        # 下载客户端 ID -> 名称 映射（用于展示，配置变更/删除时回退为空）
         client_map: Dict[str, str] = {}
         try:
             from clients.manager import ClientManager
@@ -249,7 +249,7 @@ class SubscriptionHistoryService:
         out: List[Dict[str, Any]] = []
         for r in rows:
             d = r.model_dump()
-            # 下载器名称
+            # 下载客户端名称
             cid = d.get("client_id")
             d["client_name"] = client_map.get(cid) if cid else None
             h = getattr(r, "info_hash", None)

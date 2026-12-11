@@ -348,7 +348,7 @@ defineExpose({ fetchHistory, fetchStats })
             <v-col cols="6"><div class="text-caption">规格</div><div>{{ [detail.resolution, detail.team, detail.source, detail.video_encode, detail.audio_encode, detail.subtitle].filter(Boolean).join(' · ') || '-' }}</div></v-col>
             <v-col cols="6"><div class="text-caption">质量分</div><div>{{ detail.quality_score ?? 0 }}</div></v-col>
             <v-col cols="12"><div class="text-caption">种子</div><div class="text-caption">{{ detail.info_hash || '无' }} <span v-if="detail.torrent_size">· {{ fmtSize(detail.torrent_size) }}</span> <span v-if="detail.torrent_filename">· {{ detail.torrent_filename }}</span></div></v-col>
-            <v-col cols="6"><div class="text-caption">下载器</div><div class="text-caption">{{ detail.client_name || detail.client_id || '-' }}</div></v-col>
+            <v-col cols="6"><div class="text-caption">下载客户端</div><div class="text-caption">{{ detail.client_name || detail.client_id || '-' }}</div></v-col>
             <v-col cols="6"><div class="text-caption">保存路径</div><div class="text-caption">{{ detail.save_path || '-' }}</div></v-col>
             <v-col cols="6"><div class="text-caption">来源</div><div class="text-caption">{{ TRIGGER_LABEL[detail.trigger || ''] || detail.trigger || '-' }}<span v-if="detail.feed_id"> · 源#{{ detail.feed_id }}</span></div></v-col>
             <v-col v-if="detail.error_message" cols="12"><div class="text-caption text-error">错误：{{ detail.error_message }}</div></v-col>

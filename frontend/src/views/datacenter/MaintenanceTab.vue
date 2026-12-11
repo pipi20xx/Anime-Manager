@@ -106,7 +106,7 @@ const tableDescriptions: Record<string, string> = {
   'public.secondary_rules': '自动分类规则',
   'public.season_split_rules': '番剧分季规则库（每部番一条：来源（manual 手动 / sytmdb 导入 / auto 自动生成，空=升级前的老数据）/ 分组定义 / 逐集映射 / 渲染词 / 写回 SYTMDB 的剧集组 JSON）。可在「工具 → 番剧分季 → 规则库」从 SYTMDB 一键导入，清空后需重新导入或手写',
   'public.season_split_blacklist': '番剧分季黑名单（每部番一条：origin=manual 手动 / auto 自动判定；自动条目带判定原因、入榜时间与季表指纹，前提变了会自动解除）。清空后识别到这些番会重新判定，可能被自动重新拉黑；手动条目需要重新添加',
-  'public.download_history': '下载器任务执行历史',
+  'public.download_history': '下载客户端任务执行历史',
   'public.torrent_manifest': '种子清单库：RSS 推送成功后解析 .torrent 文件清单与冻结识别事实，供整理任务复用（清空后下次推送自动重建）',
   'public.blacklist': '识别排除黑名单',
   'public.tmdb_blocklist': 'TMDB 主动屏蔽列表',

@@ -4,7 +4,7 @@
  *
  * 标签页（与旧前端一致）:
  * 1. 基础配置 - TMDB/Bangumi/SYTMDB/识别偏好/Jackett/Emby/Telegram/代理/自动化
- * 2. 下载器管理 - 下载客户端CRUD
+ * 2. 下载客户端管理 - 下载客户端CRUD
  * 3. 识别与订阅规则 - 识别词/制作组/渲染词/特权规则
  * 4. AI 实验室 - 独立页面（跳转至 /ai-lab）
  * 5. 账号与安全 - 密码修改/2FA/会话管理
@@ -31,7 +31,7 @@ registerHeaderTab({
   items: [
     { title: '基础配置', icon: 'mdi-cog-outline', tab: 'basic' },
     { title: 'TMDB 设置', icon: 'mdi-database-cog-outline', tab: 'tmdb_full' },
-    { title: '下载器管理', icon: 'mdi-download-circle-outline', tab: 'clients' },
+    { title: '下载客户端管理', icon: 'mdi-download-circle-outline', tab: 'clients' },
     { title: '识别与订阅规则', icon: 'mdi-ruler-square', tab: 'rules' },
     { title: '账号与安全', icon: 'mdi-shield-account-outline', tab: 'account' },
     { title: '服务状态', icon: 'mdi-server-outline', tab: 'services' },

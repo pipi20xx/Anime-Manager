@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * DownloadTaskDialog — 通用「推送到下载器」弹框
+ * DownloadTaskDialog — 通用「推送到下载客户端」弹框
  *
- * 点击下载时弹出：选择下载器（自动带出默认保存路径）+ 保存路径（可浏览）+ 分类 + 标签，
+ * 点击下载时弹出：选择下载客户端（自动带出默认保存路径）+ 保存路径（可浏览）+ 分类 + 标签，
  * 确认后交给调用方传入的 submit 回调执行真正的推送。弹框内统一处理 busy / 成功失败提示。
  *
  * 用法（命令式）：
@@ -50,8 +50,8 @@ const props = withDefaults(defineProps<{
   successMessage?: string
 }>(), {
   clients: () => [],
-  title: '推送到下载器',
-  successMessage: '已推送到下载器',
+  title: '推送到下载客户端',
+  successMessage: '已推送到下载客户端',
 })
 
 const { success, error: showError } = useNotification()
@@ -140,7 +140,7 @@ function close() {
 
 watch(clientId, (id, old) => {
   if (!show.value || id === old) return
-  // 用户没手动改过路径时，随下载器切换带出默认保存路径
+  // 用户没手动改过路径时，随下载客户端切换带出默认保存路径
   if (!pathTouched.value) applyClientDefaultPath(id)
 })
 
@@ -155,7 +155,7 @@ function onFolderSelected(path: string) {
 
 async function confirm() {
   if (!clientId.value) {
-    showError('请选择下载器')
+    showError('请选择下载客户端')
     return
   }
   if (!resourceUrl.value) {
@@ -205,20 +205,20 @@ defineExpose({ open, close })
         <v-select
           v-model="clientId"
           :items="clientItems"
-          label="下载器"
+          label="下载客户端"
           variant="outlined"
           density="compact"
           hide-details
           :menu-props="{ maxHeight: 320 }"
         >
           <template #no-data>
-            <span class="text-caption">未配置下载器，请先到「系统设置 → 下载器管理」添加</span>
+            <span class="text-caption">未配置下载客户端，请先到「系统设置 → 下载客户端管理」添加</span>
           </template>
         </v-select>
 
         <v-text-field
           v-model="savePath"
-          label="保存路径（留空用下载器默认）"
+          label="保存路径（留空用下载客户端默认）"
           variant="outlined"
           density="compact"
           hide-details

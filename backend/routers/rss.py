@@ -425,7 +425,7 @@ async def get_all_rule_history(
         rules = await db.all(Rule)
         rule_map = {r.id: r.name for r in rules}
 
-        # 1.1 构建 download_client_id -> 下载器名称 映射
+        # 1.1 构建 download_client_id -> 下载客户端名称 映射
         client_map: Dict[str, str] = {}
         try:
             from clients.manager import ClientManager

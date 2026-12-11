@@ -293,7 +293,7 @@ JOB_REGISTRY: List[Dict[str, Any]] = [
         "job_id": "stalled_monitor_job",
         "name": "死种清理巡检",
         "module": "死种清理",
-        "description": "检测下载器中超过超时阈值的死种并自动清理拉黑",
+        "description": "检测下载客户端中超过超时阈值的死种并自动清理拉黑",
         "enabled_config_key": "stalled_monitor_enabled",
         "schedule": {"type": "interval", "key": "stalled_monitor_interval", "default": 30, "unit": "分钟"},
         # 编辑弹窗里可一并修改的附加配置项（非周期参数）

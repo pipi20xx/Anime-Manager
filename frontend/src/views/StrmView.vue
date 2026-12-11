@@ -40,7 +40,7 @@ const onFolderSelected = (path: string) => {
   taskForm[browsingField.value] = path
 }
 
-// ---------- 链接前缀预设（从 CD2 下载器配置自动拼入，填入后仍可手动修改） ----------
+// ---------- 链接前缀预设（从 CD2 下载客户端配置自动拼入，填入后仍可手动修改） ----------
 const ensureTrailingSlash = (p: string) => (p.endsWith('/') ? p : p + '/')
 
 function cd2Netloc(url: string): string | null {
@@ -60,14 +60,14 @@ async function applyPrefixPreset(kind: 'cd2_http' | 'cd2_local') {
     cd2 = null
   }
   if (!cd2) {
-    info('未找到已配置的 CD2 下载器，请先在 设置 → 下载器设置 中添加')
+    info('未找到已配置的 CD2 下载客户端，请先在 设置 → 下载客户端管理 中添加')
     return
   }
 
   if (kind === 'cd2_local') {
     const mountPath = (cd2.mount_path || '').trim()
     if (!mountPath) {
-      info('CD2 客户端尚未填写「CD2 本地挂载点」，请先在 下载器设置 中填写')
+      info('CD2 客户端尚未填写「CD2 本地挂载点」，请先在 下载客户端管理 中填写')
       return
     }
     taskForm.content_prefix = ensureTrailingSlash(mountPath)

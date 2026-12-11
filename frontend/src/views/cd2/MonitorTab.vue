@@ -300,7 +300,7 @@ onMounted(() => {
         density="compact"
         class="mt-4"
       >
-        未配置 CloudDrive2 客户端，请先在「系统设置 → 下载器管理」中添加。
+        未配置 CloudDrive2 客户端，请先在「系统设置 → 下载客户端管理」中添加。
       </v-alert>
       <v-alert
         v-else-if="status.enabled === false"

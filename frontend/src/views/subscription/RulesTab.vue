@@ -271,8 +271,8 @@ defineExpose({ fetchRules })
             <v-switch v-model="ruleForm.paused" color="primary" density="compact" hide-details :label="ruleForm.paused ? '添加后暂停' : '自动开始'" />
             <div class="text-caption text-medium-emphasis">
               {{ ruleForm.paused
-                ? '命中后只把种子加进下载器并保持暂停，需要你到客户端手动开始（适合先核对资源）。'
-                : '命中后立即推送给下载器并开始下载，不再人工确认。' }}
+                ? '命中后只把种子加进下载客户端并保持暂停，需要你到客户端手动开始（适合先核对资源）。'
+                : '命中后立即推送给下载客户端并开始下载，不再人工确认。' }}
             </div>
           </div>
 

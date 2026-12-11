@@ -2,6 +2,7 @@
 /** 第 2 步设置卡片：下载客户端、保存路径、分类/标签、集数偏移、种子清单模式。 */
 import { computed, ref } from 'vue'
 import { SectionHeader } from '@/components/common'
+import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
 import TmdbSearchDialog from './TmdbSearchDialog.vue'
 
 defineOptions({ name: 'AniBtSettingsPanel' })
@@ -46,6 +47,17 @@ function onMediaTypeChange(value: string) {
 }
 
 const showTmdbSearch = ref(false)
+const showFolderBrowser = ref(false)
+
+const selectedClientType = computed(() => {
+  const c = props.clients.find((x) => x.id === clientId.value)
+  return String(c?.type || 'qbittorrent').toLowerCase()
+})
+const browseVia = computed<'local' | 'cd2'>(() => (selectedClientType.value === 'cd2' ? 'cd2' : 'local'))
+
+function onFolderSelected(path: string) {
+  savePath.value = path
+}
 
 function onTmdbSelect(payload: { tmdb_id: string; media_type: string; title: string }) {
   tmdbId.value = payload.tmdb_id
@@ -59,7 +71,8 @@ const clientItems = computed(() =>
 function onClientChange(id: string) {
   clientId.value = id
   const client = props.clients.find((c) => c.id === id)
-  if (client?.default_save_path) savePath.value = client.default_save_path
+  // 切换下载客户端后，保存路径始终跟随该客户端的默认路径（无默认则清空）
+  savePath.value = client?.default_save_path || ''
 }
 
 function onOffsetInput(value: string) {
@@ -90,10 +103,12 @@ function onOffsetInput(value: string) {
 
       <v-text-field
         v-model="savePath"
-        label="保存路径（留空用客户端默认）"
+        label="保存路径（留空用下载客户端默认）"
         variant="outlined"
         density="compact"
         hide-details
+        append-inner-icon="mdi-folder-open-outline"
+        @click:append-inner="showFolderBrowser = true"
       />
 
       <div class="d-flex ga-2">
@@ -182,6 +197,14 @@ function onOffsetInput(value: string) {
       </div>
     </v-card-text>
   </v-card>
+
+  <FolderBrowserModal
+    v-model="showFolderBrowser"
+    :via="browseVia"
+    title="选择保存目录"
+    :initial-path="savePath"
+    @select="onFolderSelected"
+  />
 </template>
 
 <style scoped>

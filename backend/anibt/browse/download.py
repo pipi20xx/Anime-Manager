@@ -58,7 +58,7 @@ def _apply_offset(facts: Dict[str, Any], offset: Optional[int]) -> Dict[str, Any
 def _build_rule(req) -> Rule:
     save_path = req.save_path
     if not save_path:
-        # 未指定保存路径时取客户端默认，避免把 None 传给下载器
+        # 未指定保存路径时取客户端默认，避免把 None 传给下载客户端
         try:
             from clients.manager import ClientManager
 

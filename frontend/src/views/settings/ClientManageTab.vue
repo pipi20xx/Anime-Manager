@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * ClientManageTab — 下载器管理
+ * ClientManageTab — 下载客户端管理
  *
  * 功能: 添加、编辑、删除、测试下载客户端
  */
@@ -220,7 +220,7 @@ onMounted(() => {
             </v-col>
           </v-row>
           <div v-else class="text-center pa-8 text-medium-emphasis">
-            暂无下载器，请点击右上角添加
+            暂无下载客户端，请点击右上角添加
           </div>
         </v-card-text>
       </v-card>
@@ -229,7 +229,7 @@ onMounted(() => {
     <!-- 编辑/添加客户端弹窗 -->
     <v-dialog v-model="showModal" max-width="600" scrollable>
       <v-card>
-<DialogTitle icon="mdi-download-circle-outline" icon-color="primary" :title="isNewClient ? '添加下载器' : '编辑下载器'" @close="showModal = false" />
+<DialogTitle icon="mdi-download-circle-outline" icon-color="primary" :title="isNewClient ? '添加下载客户端' : '编辑下载客户端'" @close="showModal = false" />
         <v-divider />
         <v-card-text class="pa-4">
           <v-select
@@ -299,7 +299,7 @@ onMounted(() => {
             density="compact"
             class="mb-3"
             hide-details
-            :placeholder="form.type === 'cd2' ? '/115open/downloads' : '留空则使用下载器全局设置'"
+            :placeholder="form.type === 'cd2' ? '/115open/downloads' : '留空则使用下载客户端全局设置'"
             append-inner-icon="mdi-folder-open-outline"
             @click:append-inner="openFolderBrowser('default_save_path')"
           />
@@ -342,7 +342,7 @@ onMounted(() => {
             <v-switch v-model="form.is_default" density="compact" hide-details color="primary" />
             <div>
               <div class="switch-label">设为默认客户端</div>
-              <div class="switch-desc">开启后作为新增下载任务的默认下载器</div>
+              <div class="switch-desc">开启后作为新增下载任务的默认下载客户端</div>
             </div>
           </div>
 

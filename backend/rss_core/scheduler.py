@@ -307,7 +307,7 @@ async def run_auto_match_for_feed(feed_id: int, entries: List[Dict], task_id: st
                         matched_count += 1
                         from clients.manager import ClientManager
                         client = ClientManager.get_client(rule.target_client_id)
-                        client_name = client.name if client else "未知下载器"
+                        client_name = client.name if client else "未知下载客户端"
                         
                         if task_id:
                             await log_task(task_id, f"📌 [{rule.name}] → {entry_title} -> {client_name}")
@@ -375,7 +375,7 @@ async def run_auto_match_for_feed(feed_id: int, entries: List[Dict], task_id: st
         return matched_count
 
 async def check_stalled_downloads():
-    """定期检查下载器中的死种任务，并在超时后自动清理并拉黑"""
+    """定期检查下载客户端中的死种任务，并在超时后自动清理并拉黑"""
     from config_manager import ConfigManager
     from clients.manager import ClientManager
     from rss_core.subscription_manager import SubscriptionManager

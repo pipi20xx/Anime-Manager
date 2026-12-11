@@ -96,7 +96,7 @@ async def get_config(key: Optional[str] = None) -> ToolResult:
 
 @tool(
     name="list_download_clients",
-    description="获取已配置的下载器列表。",
+    description="获取已配置的下载客户端列表。",
     category="系统管理",
     parameters=[]
 )
@@ -120,7 +120,7 @@ async def list_download_clients() -> ToolResult:
         return ToolResult(
             success=True,
             data=simplified,
-            message=f"共有 {len(simplified)} 个下载器"
+            message=f"共有 {len(simplified)} 个下载客户端"
         )
     except Exception as e:
         logger.error(f"[Tool] list_download_clients 失败: {e}")
