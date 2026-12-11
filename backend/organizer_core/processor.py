@@ -980,12 +980,39 @@ class FileProcessor:
                         any_skipped = False
                         cd2_video_ok = False
                         related_outcomes = {}  # {关联文件名: 单项执行结果}
+
+                        # 上传进度回灌任务中心：RemoteUpload 在独立线程执行，这里用线程安全的
+                        # run_coroutine_threadsafe 把「CD2上传」开始/状态/完成事件写入本任务
+                        # （及单文件识别任务）的执行记录，避免任务中心只见「CD2移动成功」而缺上传过程。
+                        _upload_loop = asyncio.get_running_loop()
+                        _upload_log_futs: list = []
+
+                        def _upload_log_cb(msg: str, level: str = "INFO"):
+                            from task_history import log_task as _lt
+                            for _tid in (task_id, recog_task_id):
+                                if not _tid:
+                                    continue
+                                try:
+                                    _upload_log_futs.append(
+                                        asyncio.run_coroutine_threadsafe(_lt(_tid, msg, level), _upload_loop)
+                                    )
+                                except Exception:
+                                    pass
+
                         for src, dst in plan_items:
                             res = await FileExecutor.execute_action(
                                 src, dst, action_type, conflict_mode,
                                 context.get("dir_cache"), source_via=source_via, target_via=target_via,
-                                rapid=rapid_cfg
+                                rapid=rapid_cfg, log_cb=_upload_log_cb
                             )
+                            # 冲刷本次上传期间排队的任务中心日志，确保其排在后续收口日志之前
+                            if _upload_log_futs:
+                                for _f in _upload_log_futs:
+                                    try:
+                                        await asyncio.wrap_future(_f)
+                                    except Exception:
+                                        pass
+                                _upload_log_futs.clear()
                             if src == v_path:
                                 cd2_video_ok = res == "success"
                             else:

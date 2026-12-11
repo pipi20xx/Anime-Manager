@@ -87,6 +87,49 @@ def _pikpak_segment_size(size: int) -> int:
     return 2048 * 1024
 
 
+def _emit_log_cb(log_cb, message: str, level: str = "INFO") -> None:
+    """调用上传进度回调（供整理任务把「CD2上传」进度回灌到任务中心）。
+
+    回调可能在 channel 线程或上传线程中触发，异常一律吞掉，绝不影响上传主流程。
+    """
+    if not log_cb:
+        return
+    try:
+        log_cb(message, level)
+    except Exception:
+        pass
+
+
+def _human_bytes(n) -> str:
+    """字节数转可读大小（用于上传结果与均速展示）"""
+    try:
+        n = float(n)
+    except Exception:
+        return str(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{int(n)}B" if unit == "B" else f"{n:.2f}{unit}"
+        n /= 1024
+    return f"{n:.2f}TB"
+
+
+def _human_duration(sec) -> str:
+    """秒数转可读时长"""
+    try:
+        sec = max(0.0, float(sec))
+    except Exception:
+        return str(sec)
+    if sec < 60:
+        return f"{sec:.1f} 秒"
+    m = int(sec // 60)
+    s = int(round(sec - m * 60))
+    if m < 60:
+        return f"{m} 分 {s} 秒"
+    h = m // 60
+    m = m % 60
+    return f"{h} 时 {m} 分 {s} 秒"
+
+
 class _Session:
     def __init__(self, upload_id: str, file_path: str, size: int):
         self.upload_id = upload_id
@@ -103,6 +146,7 @@ class _Session:
         self.last_activity = time.time()  # 最近一次收到服务端消息的时间（停滞诊断用，告警后会重置）
         self.last_msg_at = self.last_activity  # 最近一次真实服务端消息（不重置，硬上限基准）
         self.uploaded_bytes = 0  # 已回传给服务端的字节数（判定"数据是否全部送达"用）
+        self.log_cb = None  # 可选上传进度回调 (message, level)，供整理任务回灌任务中心
 
 
 class RemoteUploadManager:
@@ -203,19 +247,73 @@ class RemoteUploadManager:
             # 自行退出，由 _ensure_channel 启动的新线程接管，避免双流互踢
 
     # ---------- 本地磁盘数据源（供整理任务：本地文件 → 云端，后台同步执行） ----------
-    def upload_local_file_sync(self, conn, local_path: str, cloud_file_path: str, stop_event: threading.Event = None, rapid_mode: str = "off") -> Dict[str, Any]:
+    def upload_local_file_sync(self, conn, local_path: str, cloud_file_path: str, stop_event: threading.Event = None, rapid_mode: str = "off", log_cb=None) -> Dict[str, Any]:
         """
         将本地磁盘文件经 Remote Upload 协议上传到云端（带失败重试）。
         网络中断等瞬时错误会先取消 CD2 端残留上传任务，再从头开新会话重试；
         秒传未命中与主动取消不重试。返回 {success, status_text, error, rapid_miss, rapid}。
+
+        log_cb: 可选回调 (message, level)，把「CD2上传」开始/状态/完成进度同步到任务中心。
+                上传在独立线程中执行，回调由调用方负责线程安全（见 FilesTab 整理流程）。
         """
+        name = os.path.basename(cloud_file_path)
+        try:
+            _size = os.path.getsize(local_path)
+        except Exception:
+            _size = 0
+        _t0 = time.time()
+        _emit_log_cb(log_cb, f"📤 CD2上传开始: {name} ({_size} 字节)")
+
+        def _finish(result: Dict[str, Any]) -> Dict[str, Any]:
+            elapsed = time.time() - _t0
+            if result.get("success"):
+                # 判定「秒传」还是「真实上传」：协议里秒传命中时服务端只校验哈希即返回 Finish，
+                # 从不下发 read 任务，故 uploaded_bytes==0；真实上传会把整个文件分块回传，
+                # uploaded_bytes 应等于文件大小。据此可在任务中心明确区分两种完成方式。
+                up = result.get("uploaded_bytes")
+                sz = result.get("size") or _size
+                if up is not None:
+                    if up <= 0:
+                        mode, desc = "rapid", "秒传命中（服务端已有该文件，未传输数据）"
+                    else:
+                        mode = "real"
+                        speed = up / elapsed if elapsed > 0 else 0
+                        got = _human_bytes(up) if (sz and up >= sz) else f"{_human_bytes(up)}/{_human_bytes(sz or 0)}"
+                        desc = (f"真实上传 {got}，用时 {_human_duration(elapsed)}，"
+                                f"均速 {_human_bytes(speed)}/s")
+                else:
+                    mode, desc = "unknown", "完成（未取得传输字节，无法判定秒传/真实上传）"
+                result["mode"] = mode
+                result["elapsed"] = round(elapsed, 2)
+                _emit_log_cb(log_cb, f"✅ CD2上传完成: {name}（{desc}）")
+                try:
+                    log_audit("CD2上传", "结果", f"{name}: {desc}")
+                except Exception:
+                    pass
+            elif result.get("rapid_miss"):
+                result["mode"] = "miss"
+                _emit_log_cb(log_cb, f"⏳ CD2上传秒传未命中: {name}")
+            elif result.get("status_text") == "已取消":
+                result["mode"] = "cancelled"
+                _emit_log_cb(log_cb, f"⏹️ CD2上传已取消: {name}")
+            else:
+                result["mode"] = "failed"
+                _emit_log_cb(
+                    log_cb,
+                    f"❌ CD2上传失败: {result.get('error') or result.get('status_text') or '未知错误'}",
+                    "ERROR",
+                )
+            return result
+
         last_result = None
         for attempt in range(1, _UPLOAD_ATTEMPTS + 1):
             if stop_event is not None and stop_event.is_set():
-                return {"success": False, "status_text": "已取消", "error": None}
-            result = self._upload_local_file_once(conn, local_path, cloud_file_path, stop_event, rapid_mode)
+                return _finish({"success": False, "status_text": "已取消", "error": None})
+            result = self._upload_local_file_once(
+                conn, local_path, cloud_file_path, stop_event, rapid_mode, log_cb=log_cb
+            )
             if result.get("success") or result.get("rapid_miss") or result.get("status_text") == "已取消":
-                return result
+                return _finish(result)
             last_result = result
             if result.get("status_text") == "致命错误":
                 # 致命错误不是网络抖动：多为 CD2 侧上传会话已失效（"Upload session not found"）
@@ -224,16 +322,21 @@ class RemoteUploadManager:
                 logger.error(
                     f"远程上传致命错误，放弃重试: {result.get('error') or '致命错误'}: {cloud_file_path}"
                 )
-                return result
+                return _finish(result)
             if attempt < _UPLOAD_ATTEMPTS:
                 delay = _UPLOAD_RETRY_DELAY * (2 ** (attempt - 1))
                 logger.warning(
                     f"远程上传失败(第 {attempt}/{_UPLOAD_ATTEMPTS} 次): {result.get('error')}，"
                     f"{delay} 秒后清理残留任务并重试: {cloud_file_path}"
                 )
+                _emit_log_cb(
+                    log_cb,
+                    f"⚠️ CD2上传失败(第 {attempt}/{_UPLOAD_ATTEMPTS} 次)，{delay} 秒后重试: {name}",
+                    "WARN",
+                )
                 self.cancel_cloud_tasks(conn, cloud_file_path)
                 time.sleep(delay)
-        return last_result
+        return _finish(last_result or {"success": False, "status_text": "未知", "error": None})
 
     def cancel_cloud_tasks(self, conn, cloud_path: str) -> int:
         """取消 CD2 上传任务列表中指定目标路径的残留任务，返回取消数量。
@@ -277,7 +380,7 @@ class RemoteUploadManager:
         self._safe_cancel(upload_id)
         self.cancel_cloud_tasks(conn, cloud_path)
 
-    def _upload_local_file_once(self, conn, local_path: str, cloud_file_path: str, stop_event: threading.Event = None, rapid_mode: str = "off") -> Dict[str, Any]:
+    def _upload_local_file_once(self, conn, local_path: str, cloud_file_path: str, stop_event: threading.Event = None, rapid_mode: str = "off", log_cb=None) -> Dict[str, Any]:
         """
         将本地磁盘文件经 Remote Upload 协议上传到云端（流式分块，不整体缓冲）。
         与浏览器流程共用 channel 与会话机制，但数据直接从磁盘读取，
@@ -300,6 +403,7 @@ class RemoteUploadManager:
         upload_id = started.upload_id
         session = _Session(upload_id, cloud_file_path, size)
         session.local = True
+        session.log_cb = log_cb
         self._register_session(session)
         self._channel_wakeup.set()  # 会话已就绪，若通道恰在待机则立即恢复连接
 
@@ -451,9 +555,10 @@ class RemoteUploadManager:
         status_text = _STATUS_TEXT.get(session.status or -1, "未知")
         success = session.status == 5  # Finish
         if success:
-            self._finish_local_session(upload_id, session, "完成")
+            res = self._finish_local_session(upload_id, session, "完成")
             log_audit("CD2上传", "完成", f"远程上传完成: {cloud_file_path}")
-            return {"success": True, "status_text": status_text, "error": None, "rapid": True}
+            res.update({"uploaded_bytes": session.uploaded_bytes, "size": session.size})
+            return res
         # 失败/取消/跳过：必须清掉 CD2 端这条任务，否则它会一直挂在传输任务列表里
         # （面板显示"致命错误"），并占住目标路径让后续同路径上传永久秒败
         with self._sessions_lock:
@@ -555,7 +660,8 @@ class RemoteUploadManager:
         with self._sessions_lock:
             self._sessions.pop(upload_id, None)
         return {"success": True, "status_text": status_text, "error": None,
-                "rapid_miss": False, "rapid": True}
+                "rapid_miss": False, "rapid": True,
+                "uploaded_bytes": session.uploaded_bytes, "size": session.size}
 
     def _handle_hash_local(self, conn, session: _Session, local_path: str, job: dict):
         """磁盘模式哈希：全文件独立计算并上报（与数据读取进度无关）"""
@@ -662,6 +768,12 @@ class RemoteUploadManager:
                 logger.warning(f"远程上传 {reply.upload_id[:8]}... 状态: {_st_text} | 原因: {session.error}")
             else:
                 logger.info(f"远程上传 {reply.upload_id[:8]}... 状态: {_st_text}")
+            # 整理任务的磁盘源上传：把服务端状态变化也同步到任务中心执行记录
+            if getattr(session, "local", False):
+                _cb_msg = f"🔄 CD2上传状态: {_st_text}"
+                if session.error:
+                    _cb_msg += f" | {session.error}"
+                _emit_log_cb(session.log_cb, _cb_msg, "WARN" if session.error else "INFO")
             if session.status in _TERMINAL_STATUS:
                 session.terminal = True
                 with session.cond:

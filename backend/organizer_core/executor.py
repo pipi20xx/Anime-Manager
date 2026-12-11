@@ -227,13 +227,14 @@ class FileExecutor:
     @staticmethod
     async def _execute_cd2_via(client, src: str, dst: str, action: str, conflict: str,
                                source_via: str, target_via: str, dir_cache: set = None,
-                               rapid: dict = None) -> str:
+                               rapid: dict = None, log_cb=None) -> str:
         """
         via 路由矩阵：按源/目标归属域选择底层通道。
         - cd2→cd2:   纯 gRPC（ensure_dir + 原位改名 + MoveFile/CopyFile）
         - cd2→local: gRPC CopyFile 经挂载写入本地（cd2_move 后 DeleteFile 云端源）
         - local→cd2: Remote Upload 磁盘数据源（流式分块，免挂载）
         rapid: 秒传配置 {mode, interval, max_retries}，仅 local→cd2 生效
+        log_cb: 上传进度回调（任务中心回灌），仅 local→cd2 上传时透传给 RemoteUploadManager
         """
         action_label = "移动" if action == "cd2_move" else "复制"
         browser = client._file_browser
@@ -345,7 +346,7 @@ class FileExecutor:
                 rapid_mode = rapid["mode"]
             result = await asyncio.to_thread(
                 RemoteUploadManager.get_instance().upload_local_file_sync,
-                client._conn, src, dst, None, rapid_mode,
+                client._conn, src, dst, None, rapid_mode, log_cb,
             )
             if result.get("rapid_miss"):
                 # 秒传未命中：不真实上传，交由重试队列处理（源文件保持不动）
@@ -366,11 +367,13 @@ class FileExecutor:
 
     @staticmethod
     async def execute_action(src: str, dst: str, action: str, conflict: str, dir_cache: set = None, source_root: str = None,
-                             source_via: str = "local", target_via: str = "local", rapid: dict = None) -> str:
+                             source_via: str = "local", target_via: str = "local", rapid: dict = None,
+                             log_cb=None) -> str:
         """
         Execute single file action asynchronously.
         source_via/target_via: 'local' | 'cd2'，决定 CD2 类动作的底层通道。
         rapid: 秒传配置 {mode, interval, max_retries}，仅 local→cd2 生效。
+        log_cb: 上传进度回调（任务中心回灌），local→cd2 上传时写入任务执行记录。
         """
         # 云源：本地 FS 存在性检查跳过（数据可能只在云端）
         if source_via != "cd2":
@@ -419,7 +422,7 @@ class FileExecutor:
                     # --- via 路由矩阵（显式归属域优先） ---
                     return await FileExecutor._execute_cd2_via(
                         cd2_client, src, dst, action, conflict, source_via, target_via, dir_cache,
-                        rapid=rapid,
+                        rapid=rapid, log_cb=log_cb,
                     )
 
                 # --- 旧版挂载路径模式（老任务兼容，行为不变） ---

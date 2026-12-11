@@ -9,7 +9,7 @@ import { useRouter } from 'vue-router'
 import { clientsApi, api } from '@/api'
 import { useNotification } from '@/composables'
 import { useNavigationStore } from '@/stores'
-import { MetaTag } from '@/components/common'
+import { MetaTag, EmptyState } from '@/components/common'
 import DownloadTaskDialog from '@/components/download/DownloadTaskDialog.vue'
 
 defineOptions({ name: 'JackettSearchView' })
@@ -21,6 +21,7 @@ const router = useRouter()
 const keyword = ref('')
 const loading = ref(false)
 const results = ref<any[]>([])
+const searched = ref(false)
 const clients = ref<any[]>([])
 const downloadDialog = ref<InstanceType<typeof DownloadTaskDialog> | null>(null)
 const indexers = ref<any[]>([])
@@ -70,9 +71,7 @@ async function handleSearch() {
       params: { keyword: kw, indexer: selectedIndexerId.value },
     })
     results.value = Array.isArray(data) ? data : []
-    if (results.value.length === 0) {
-      showInfo('未找到相关资源')
-    }
+    searched.value = true
   } catch (e) {
     showError('搜索失败')
   } finally {
@@ -316,11 +315,20 @@ onMounted(() => {
         </v-card>
       </div>
 
+      <v-card v-else-if="!searched" class="glass-card">
+        <EmptyState
+          icon="mdi-magnify"
+          title="开始搜索"
+          description="输入动画 / 电影关键词，选择搜索范围后开始搜索"
+        />
+      </v-card>
       <v-card v-else class="glass-card">
-        <v-card-text class="pa-8 text-center text-medium-emphasis">
-          <v-icon size="48" color="grey">mdi-magnify</v-icon>
-          <div class="mt-2">搜索结果将显示在这里</div>
-        </v-card-text>
+        <EmptyState
+          icon="mdi-file-search-outline"
+          icon-color="warning"
+          title="没有找到相关资源"
+          description="换个关键词或调整搜索范围再试试"
+        />
       </v-card>
     </template>
 
