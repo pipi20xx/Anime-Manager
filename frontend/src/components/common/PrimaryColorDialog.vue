@@ -285,7 +285,7 @@ function isLightColor(hex: string): boolean {
 }
 
 .primary-color-dialog__current-value {
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  color: rgb(var(--v-theme-on-surface));
   font-size: 0.9rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;

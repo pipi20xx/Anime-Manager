@@ -21,9 +21,14 @@
 html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* 统一辅助文字透明度：与主文字（0.87）一致，避免副文字过暗 */
-  --v-medium-emphasis-opacity: 0.87;
+  /* 项目规范：文字不设亮度/透明度（辅助文字一律满亮度，不再降透明度） */
+  --v-medium-emphasis-opacity: 1;
   --v-disabled-opacity: 0.5;
+}
+
+/* 项目规范：文字不设亮度/透明度——禁用的文字也不降透明度（层级只靠字号/字重区分） */
+.text-disabled {
+  opacity: 1 !important;
 }
 
 body {

@@ -387,7 +387,7 @@ onMounted(() => {
 
 .mapping-row__arrow {
   flex-shrink: 0;
-  color: rgba(var(--v-theme-primary), 0.6);
+  color: rgb(var(--v-theme-primary));
 }
 
 .mapping-row__to {

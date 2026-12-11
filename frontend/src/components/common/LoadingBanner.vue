@@ -74,7 +74,7 @@ withDefaults(defineProps<{ text?: string }>(), { text: '' })
 }
 
 .loading-banner__text {
-  color: rgba(var(--v-theme-on-surface), 0.6);
+  color: rgb(var(--v-theme-on-surface));
   font-size: 0.9rem;
   font-weight: 500;
   letter-spacing: 0.08em;

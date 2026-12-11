@@ -407,7 +407,7 @@ const store = useSeasonSplitStore()
 }
 
 .ep-name {
-  color: rgba(var(--v-theme-on-surface), 0.68);
+  color: rgb(var(--v-theme-on-surface));
 }
 
 .gap-line {
@@ -446,7 +446,6 @@ const store = useSeasonSplitStore()
 
 .map-line__org {
   flex: 0 0 76px;
-  opacity: 0.5;
   font-variant-numeric: tabular-nums;
 }
 
@@ -456,7 +455,6 @@ const store = useSeasonSplitStore()
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.75;
 }
 
 .season-stack {
@@ -490,7 +488,6 @@ const store = useSeasonSplitStore()
 
 .season-card__range {
   font-size: 11px;
-  opacity: 0.5;
   white-space: nowrap;
 }
 
@@ -502,7 +499,6 @@ const store = useSeasonSplitStore()
 
 .season-label {
   font-size: 11px;
-  opacity: 0.55;
   white-space: nowrap;
   flex: 0 0 28px;
   width: 28px;
@@ -510,7 +506,6 @@ const store = useSeasonSplitStore()
 
 .se-prefix {
   font-size: 11px;
-  opacity: 0.55;
   flex: 0 0 10px;
   width: 10px;
   text-align: center;
@@ -587,7 +582,6 @@ const store = useSeasonSplitStore()
 
 .option-card__value {
   font-size: 11px;
-  opacity: 0.6;
   white-space: nowrap;
 }
 </style>

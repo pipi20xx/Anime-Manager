@@ -212,7 +212,7 @@ html.glass-theme-classic.glass-light .calendar-view .v-field .v-icon,
 html.glass-theme-classic.glass-light .seasonal-tab .v-field .v-field__input,
 html.glass-theme-classic.glass-light .seasonal-tab .v-field .v-label,
 html.glass-theme-classic.glass-light .seasonal-tab .v-field .v-icon {
-  color: rgba(0, 0, 0, 0.87) !important;
+  color: rgb(0, 0, 0) !important;
 }
 
 html.glass-theme-classic.glass-dark .calendar-view .v-field .v-field__input,
@@ -221,7 +221,7 @@ html.glass-theme-classic.glass-dark .calendar-view .v-field .v-icon,
 html.glass-theme-classic.glass-dark .seasonal-tab .v-field .v-field__input,
 html.glass-theme-classic.glass-dark .seasonal-tab .v-field .v-label,
 html.glass-theme-classic.glass-dark .seasonal-tab .v-field .v-icon {
-  color: rgba(255, 255, 255, 0.90) !important;
+  color: rgb(255, 255, 255) !important;
 }
 
 
@@ -238,7 +238,7 @@ html.glass-theme-classic.glass-light .v-field--variant-outlined {
   border-radius: var(--am-field-radius) !important;
 }
 html.glass-theme-classic.glass-light .v-field--variant-outlined:not(.v-field--focused) .v-field__outline {
-  color: rgba(0, 0, 0, 0.4) !important;
+  color: rgb(0, 0, 0) !important;
 }
 
 /* 暗色：浅色边框 */
@@ -246,7 +246,7 @@ html.glass-theme-classic.glass-dark .v-field--variant-outlined {
   border-radius: var(--am-field-radius) !important;
 }
 html.glass-theme-classic.glass-dark .v-field--variant-outlined:not(.v-field--focused) .v-field__outline {
-  color: rgba(255, 255, 255, 0.4) !important;
+  color: rgb(255, 255, 255) !important;
 }
 
 /* focus 高亮 */
@@ -279,11 +279,11 @@ html.glass-theme-classic.glass-dark .v-field--variant-solo-filled {
  * ================================================================ */
 
 html.glass-theme-classic.glass-light .v-snackbar__wrapper .v-btn {
-  color: rgba(0, 0, 0, 0.87) !important;
+  color: rgb(0, 0, 0) !important;
 }
 
 html.glass-theme-classic.glass-dark .v-snackbar__wrapper .v-btn {
-  color: rgba(255, 255, 255, 0.90) !important;
+  color: rgb(255, 255, 255) !important;
 }
 
 

@@ -312,7 +312,7 @@ const filteredItems = computed(() => {
             <div class="d-flex align-center justify-space-between flex-wrap ga-2 mt-2">
               <div class="d-flex flex-column ga-1">
                 <span class="text-caption text-medium-emphasis font-mono">{{ formatTime(item.created_at) }}</span>
-                <span v-if="item.updated_at && formatTime(item.updated_at) !== formatTime(item.created_at)" class="text-caption text-medium-emphasis font-mono" style="opacity: 0.6;">
+                <span v-if="item.updated_at && formatTime(item.updated_at) !== formatTime(item.created_at)" class="text-caption text-medium-emphasis font-mono">
                   更新: {{ formatTime(item.updated_at) }}
                 </span>
               </div>

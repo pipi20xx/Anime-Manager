@@ -187,7 +187,6 @@ const resultEpisode = computed<number | null>(() => {
 .anibt-ep-raw {
   margin-left: 6px;
   font-size: 10px;
-  opacity: 0.72;
 }
 .anibt-preview-card__files {
   border-top: 1px dashed rgba(var(--v-theme-on-surface), 0.12);

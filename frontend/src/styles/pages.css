@@ -51,7 +51,6 @@ background: transparent;
 .log-entry__time {
   flex-shrink: 0;
   font-size: 11px;
-  opacity: 0.45;
   min-width: 56px;
 }
 
@@ -73,7 +72,6 @@ background: transparent;
 .log-terminal__empty {
   text-align: center;
   padding: 32px;
-  opacity: 0.5;
   font-size: 13px;
 }
 
@@ -103,7 +101,6 @@ background: transparent;
 
 .sidebar-version {
   font-size: 10px;
-  opacity: 0.4;
   user-select: none;
   margin-top: 2px;
 }

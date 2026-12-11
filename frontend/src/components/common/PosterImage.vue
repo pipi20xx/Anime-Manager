@@ -84,7 +84,7 @@ const failed = ref(false)
   block-size: 100%;
   min-block-size: 100%;
   background: rgba(var(--v-theme-on-surface), 0.06);
-  color: rgba(var(--v-theme-on-surface), 0.32);
+  color: rgb(var(--v-theme-on-surface));
   border-radius: inherit;
 }
 

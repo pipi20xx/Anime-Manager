@@ -610,7 +610,7 @@ aria-label="关闭"
 /* __body / __actions / __label / __hint 已收编至全局 .theme-dialog__*（styles/design-spec.css），其余为本弹窗私有结构 */
 .glass-settings-dialog__group-label {
   margin: 0 0 14px;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  color: rgb(var(--v-theme-on-surface));
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.4;
@@ -627,7 +627,7 @@ aria-label="关闭"
   }
 
   output {
-    color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+    color: rgb(var(--v-theme-on-surface));
     font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
   }

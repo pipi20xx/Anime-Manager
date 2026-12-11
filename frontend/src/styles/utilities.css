@@ -143,7 +143,6 @@
   transition: opacity 0.15s;
 }
 .kv-row--editable:hover .edit-hint {
-  opacity: 0.8;
 }
 
 

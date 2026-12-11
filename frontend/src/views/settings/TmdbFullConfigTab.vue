@@ -538,11 +538,9 @@ onMounted(() => {
 }
 .region-card__order {
   font-size: 11px;
-  opacity: 0.55;
 }
 .region-card__code {
   font-size: 11px;
-  opacity: 0.5;
   font-family: 'JetBrains Mono', 'Consolas', monospace;
 }
 .region-card.drag-sorting {

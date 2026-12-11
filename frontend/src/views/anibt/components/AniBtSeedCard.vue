@@ -157,7 +157,6 @@ function noop() {
 .anibt-ep-raw {
   margin-left: 6px;
   font-size: 10px;
-  opacity: 0.72;
 }
 .anibt-seed-side {
   flex: 0 0 auto;

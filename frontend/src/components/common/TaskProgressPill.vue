@@ -88,7 +88,6 @@ const percent = computed<number | null>(() => {
 
 .task-pill__pct {
   font-variant-numeric: tabular-nums;
-  opacity: 0.7;
 }
 
 .task-pill-enter-active,

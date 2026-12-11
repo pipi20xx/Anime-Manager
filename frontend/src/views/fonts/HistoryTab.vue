@@ -354,7 +354,7 @@ onMounted(fetchHistory)
   margin-top: 8px;
   font-family: 'JetBrains Mono', 'Consolas', monospace;
   font-size: 12px;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  color: rgb(var(--v-theme-on-surface));
   overflow-wrap: anywhere;
   cursor: pointer;
 }

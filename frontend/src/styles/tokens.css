@@ -99,10 +99,10 @@
 
 /* 登录标题色（仅区分明暗，不区分主题） */
 :root {
-  --am-login-title-color: rgba(0, 0, 0, 0.87);
+  --am-login-title-color: rgb(0, 0, 0);
 }
 .v-theme--dark {
-  --am-login-title-color: rgba(255, 255, 255, 0.92);
+  --am-login-title-color: rgb(255, 255, 255);
 }
 
 /* ============================================================
@@ -168,7 +168,7 @@ html.glass-theme-acg {
   --am-btn-hover-bg: rgba(255, 255, 255, 0.12);
   --am-btn-hover-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   --am-btn-font-weight: 600;
-  --am-btn-text-color: rgba(255, 255, 255, 0.9);
+  --am-btn-text-color: rgb(255, 255, 255);
   --am-btn-outlined-bg: transparent;
   --am-btn-outlined-hover-bg: rgba(255, 255, 255, 0.08);
 
@@ -179,8 +179,8 @@ html.glass-theme-acg {
   --am-tab-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   --am-tab-radius: 999px;
   --am-tab-active-color: rgb(var(--v-theme-primary));
-  --am-tab-inactive-color: rgba(255, 255, 255, 0.9);
-  --am-tab-hover-color: rgba(var(--v-theme-primary), 0.7);
+  --am-tab-inactive-color: rgb(255, 255, 255);
+  --am-tab-hover-color: rgb(var(--v-theme-primary));
   --am-tab-gap: 8px;
 
   /* Chip */
@@ -207,7 +207,7 @@ html.glass-theme-acg {
   --am-divider-color: rgba(255, 255, 255, 0.06);
 
   /* Text */
-  --am-label-color: rgba(255, 255, 255, 0.9);
+  --am-label-color: rgb(255, 255, 255);
   --am-label-focus-color: rgb(var(--v-theme-primary));
   --am-input-text: rgba(255, 255, 255, 0.9);
   --am-dropdown-arrow: rgba(255, 255, 255, 0.5);
@@ -287,7 +287,7 @@ html.glass-theme-acg {
   --am-filter-chip-border: 1px solid rgba(255, 255, 255, 0.06);
   --am-filter-chip-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   --am-filter-chip-active-color: rgb(var(--v-theme-primary));
-  --am-filter-chip-outlined-color: rgba(255, 255, 255, 0.85);
+  --am-filter-chip-outlined-color: rgb(255, 255, 255);
 
   /* Button Variants */
   --am-btn-primary-color: rgb(var(--v-theme-primary));
@@ -385,7 +385,7 @@ html.glass-theme-liquid .v-theme--light {
   --am-tab-shadow: var(--lg-rim-sm);
   --am-tab-radius: 999px;
   --am-tab-active-color: rgb(var(--v-theme-primary));
-  --am-tab-inactive-color: rgba(0, 0, 0, 0.55);
+  --am-tab-inactive-color: rgb(0, 0, 0);
   --am-tab-hover-color: rgb(var(--v-theme-primary));
   --am-tab-gap: 8px;
 
@@ -413,7 +413,7 @@ html.glass-theme-liquid .v-theme--light {
   --am-divider-color: rgba(0, 0, 0, 0.08);
 
   /* Text */
-  --am-label-color: rgba(0, 0, 0, 0.87);
+  --am-label-color: rgb(0, 0, 0);
   --am-label-focus-color: rgb(var(--v-theme-primary));
   --am-input-text: rgba(0, 0, 0, 0.87);
   --am-dropdown-arrow: rgba(0, 0, 0, 0.4);
@@ -494,7 +494,7 @@ html.glass-theme-liquid .v-theme--light {
   --am-filter-chip-border: 1px solid var(--lg-border);
   --am-filter-chip-shadow: var(--lg-rim-sm);
   --am-filter-chip-active-color: rgb(var(--v-theme-primary));
-  --am-filter-chip-outlined-color: rgba(0, 0, 0, 0.55);
+  --am-filter-chip-outlined-color: rgb(0, 0, 0);
 
   /* Button Variants */
   --am-btn-primary-color: rgb(var(--v-theme-primary));
@@ -527,7 +527,7 @@ html.glass-theme-liquid .v-theme--dark {
   --am-btn-outlined-hover-bg: rgba(28, 30, 52, 0.56);
 
   --am-tab-bg: rgba(28, 30, 52, 0.44);
-  --am-tab-inactive-color: rgba(255, 255, 255, 0.55);
+  --am-tab-inactive-color: rgb(255, 255, 255);
 
   --am-snackbar-bg: rgba(28, 30, 52, 0.72);
   --am-snackbar-text: rgba(255, 255, 255, 0.9);
@@ -536,7 +536,7 @@ html.glass-theme-liquid .v-theme--dark {
 
   --am-divider-color: rgba(255, 255, 255, 0.06);
 
-  --am-label-color: rgba(255, 255, 255, 0.9);
+  --am-label-color: rgb(255, 255, 255);
   --am-input-text: rgba(255, 255, 255, 0.9);
   --am-dropdown-arrow: rgba(255, 255, 255, 0.5);
   --am-list-title: rgba(255, 255, 255, 0.9);
@@ -550,7 +550,7 @@ html.glass-theme-liquid .v-theme--dark {
   --am-table-header-bg: rgba(28, 30, 52, 0.3);
 
   --am-filter-chip-bg: rgba(28, 30, 52, 0.44);
-  --am-filter-chip-outlined-color: rgba(255, 255, 255, 0.55);
+  --am-filter-chip-outlined-color: rgb(255, 255, 255);
 
   --am-btn-primary-bg: rgba(28, 30, 52, 0.44);
   --am-btn-success-bg: rgba(28, 30, 52, 0.44);
@@ -748,7 +748,7 @@ html.glass-theme-classic .v-theme--light {
   --am-divider-color: rgba(0, 0, 0, 0.08);
 
   /* Text */
-  --am-label-color: rgba(0, 0, 0, 0.87);
+  --am-label-color: rgb(0, 0, 0);
   --am-label-focus-color: rgb(var(--v-theme-primary));
   --am-input-text: rgba(0, 0, 0, 0.87);
   --am-dropdown-arrow: rgba(0, 0, 0, 0.4);
@@ -866,7 +866,7 @@ html.glass-theme-classic .v-theme--dark {
 
   --am-divider-color: rgba(255, 255, 255, 0.08);
 
-  --am-label-color: rgba(255, 255, 255, 0.9);
+  --am-label-color: rgb(255, 255, 255);
   --am-input-text: rgba(255, 255, 255, 0.9);
   --am-dropdown-arrow: rgba(255, 255, 255, 0.5);
   --am-list-title: rgba(255, 255, 255, 0.9);
