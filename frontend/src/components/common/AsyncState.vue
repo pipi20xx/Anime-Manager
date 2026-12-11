@@ -49,7 +49,7 @@ withDefaults(
 </script>
 
 <template>
-  <div v-if="loading" class="async-state">
+  <div v-if="loading" class="async-state" aria-busy="true" aria-live="polite">
     <slot name="loading">
       <LoadingBanner :text="loadingText" />
     </slot>

@@ -12,7 +12,7 @@ import { getGlobalFlag } from '@/utils/globalConfig'
 import TaskEditModal from './TaskEditModal.vue'
 import ExecutionLogModal from './ExecutionLogModal.vue'
 import TaskLogsModal from './TaskLogsModal.vue'
-import { EmptyState } from '@/components/common'
+import { AsyncState } from '@/components/common'
 
 defineOptions({ name: 'TasksTab' })
 
@@ -385,13 +385,21 @@ function openTaskLogs(task: any) {
       <v-btn variant="tonal" color="primary" prepend-icon="mdi-plus" @click="openAddTask">添加任务</v-btn>
     </div>
 
-    <v-row v-if="loading && !tasks.length">
-      <v-col v-for="i in 3" :key="i" cols="12" sm="6" md="4">
-        <v-skeleton-loader type="card" />
-      </v-col>
-    </v-row>
-
-    <v-row v-else-if="tasks.length > 0">
+    <AsyncState
+      :loading="loading && !tasks.length"
+      :empty="!loading && !tasks.length"
+      empty-icon="mdi-folder-sync-outline"
+      empty-title="暂无整理任务"
+      empty-description='点击"添加任务"创建第一个整理任务'
+    >
+      <template #loading>
+        <v-row>
+          <v-col v-for="i in 3" :key="i" cols="12" sm="6" md="4">
+            <v-skeleton-loader type="card" />
+          </v-col>
+        </v-row>
+      </template>
+      <v-row>
       <v-col
         v-for="(task, index) in tasks"
         :key="task.id"
@@ -468,8 +476,7 @@ function openTaskLogs(task: any) {
         </v-card>
       </v-col>
     </v-row>
-
-    <EmptyState v-else icon="mdi-folder-sync-outline" title="暂无整理任务" description="点击&quot;添加任务&quot;创建第一个整理任务" />
+    </AsyncState>
 
     <!-- 任务编辑弹窗 -->
     <TaskEditModal

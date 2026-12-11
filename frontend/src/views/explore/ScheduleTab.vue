@@ -19,7 +19,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { bangumiApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
-import { EmptyState } from '@/components/common'
+import { EmptyState, PosterImage } from '@/components/common'
 import { useNavigationStore } from '@/stores'
 
 defineOptions({ name: 'ScheduleTab' })
@@ -531,11 +531,7 @@ function jumpToDay(date: string) {
             @click="openDetail(item)"
           >
             <div class="media-card__poster">
-              <v-img v-if="item.poster" :src="item.poster" cover>
-                <template #placeholder>
-                  <v-skeleton-loader type="image" />
-                </template>
-              </v-img>
+              <PosterImage v-if="item.poster" :src="item.poster" cover />
               <span v-if="item.platform" class="media-card__type media-card__type--bgm">{{ item.platform }}</span>
               <span v-if="item.rating" class="media-card__rating">⭐ {{ item.rating.toFixed(1) }}</span>
               <!-- 播出时间角标 -->

@@ -217,7 +217,7 @@ onMounted(() => {
 <template>
   <!-- 定向清理智能记忆 -->
   <v-card class="glass-card mb-4">
-    <SectionHeader card-title icon="mdi-brain-delete-outline" title="定向清理智能记忆" />
+    <SectionHeader card-title icon="mdi-brain" title="定向清理智能记忆" />
     <v-divider />
     <v-card-text class="pa-4">
       <div class="text-caption text-medium-emphasis">
@@ -232,7 +232,7 @@ onMounted(() => {
   <v-dialog v-model="fpDialog" max-width="680" scrollable>
     <v-card class="glass-card">
       <v-card-title class="d-flex align-center ga-2">
-        <v-icon color="primary" size="20">mdi-brain-delete-outline</v-icon>
+        <v-icon color="primary" size="20">mdi-brain</v-icon>
         <span class="text-subtitle-1 font-weight-bold">定向清理智能记忆</span>
       </v-card-title>
       <v-divider />

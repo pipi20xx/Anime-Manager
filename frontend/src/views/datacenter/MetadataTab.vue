@@ -7,7 +7,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { dataCenterApi } from '@/api'
 import { useNotification, useConfirm, getImg, useMappingCache } from '@/composables'
-import { AsyncState, EmptyState, DialogTitle, ArchiveCriteriaFields } from '@/components/common'
+import { AsyncState, EmptyState, DialogTitle, ArchiveCriteriaFields, PosterImage } from '@/components/common'
 
 const { success, error: showError, warning } = useNotification()
 const { confirm } = useConfirm()
@@ -388,15 +388,7 @@ onUnmounted(() => {
       @click="openEdit(item)"
     >
       <div class="media-card__poster">
-        <v-img
-          v-if="item.poster_path"
-          :src="getImg(item.poster_path)"
-          cover
-        >
-          <template #placeholder>
-            <v-skeleton-loader type="image" />
-          </template>
-        </v-img>
+        <PosterImage v-if="item.poster_path" :src="getImg(item.poster_path)" cover />
         <div v-else class="media-card__poster-placeholder">
           <v-icon size="36" :color="item.media_type === 'movie' ? 'error' : 'primary'">
             {{ item.media_type === 'movie' ? 'mdi-movie-open-outline' : 'mdi-television-classic' }}

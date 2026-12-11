@@ -17,7 +17,7 @@ import { exploreApi, subscriptionApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
 import { useNavigationStore } from '@/stores'
-import { EmptyState } from '@/components/common'
+import { EmptyState, PosterImage } from '@/components/common'
 
 defineOptions({ name: 'DiscoveryTab' })
 
@@ -377,15 +377,7 @@ onUnmounted(() => {
       <div class="media-card-grid">
         <v-card v-for="item in items" :key="item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail(filters.source === 'bangumi' ? 'bangumi' : 'tmdb')" @click="openDetail(item)">
           <div class="media-card__poster">
-            <v-img
-              v-if="getPoster(item)"
-              :src="getPoster(item)"
-              cover
-            >
-              <template #placeholder>
-                <v-skeleton-loader type="image" />
-              </template>
-            </v-img>
+            <PosterImage v-if="getPoster(item)" :src="getPoster(item)" cover />
             <!-- 左上角类型标识 -->
             <span v-if="filters.source === 'bangumi' ? item.platform : true" class="media-card__type" :class="filters.source === 'bangumi' ? 'media-card__type--bgm' : filters.media_type === 'movie' ? 'media-card__type--tmdb-movie' : 'media-card__type--tmdb-tv'">
               {{ filters.source === 'bangumi' ? item.platform : filters.media_type === 'movie' ? '电影' : '剧集' }}

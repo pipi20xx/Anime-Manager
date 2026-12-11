@@ -470,7 +470,7 @@ defineExpose({ fetchHistory })
       <v-card
         v-for="item in historyList"
         :key="item.id"
-        class="org-history-item glass-card mb-3 pa-4"
+        class="org-history-item glass-card mb-3 pa-4 am-cv-auto"
       >
         <!-- 1. Header: Title + Meta Tags + Status -->
         <div class="d-flex align-center justify-space-between ga-2">

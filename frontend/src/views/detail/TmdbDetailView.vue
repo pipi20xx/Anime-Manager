@@ -403,6 +403,7 @@ onMounted(() => {
               :key="c.id || c.actor"
               class="glass-card media-card cursor-pointer"
               variant="flat"
+              @pointerenter="navStore.prefetchPerson()"
               @click="openPerson(c.id)"
             >
               <div class="media-card__poster">
@@ -563,7 +564,7 @@ onMounted(() => {
         <div v-if="recommendations.length > 0" class="mt-8">
           <div class="section-title text-subtitle-1 font-weight-bold mb-3">推荐内容</div>
           <div class="media-card-grid">
-            <v-card v-for="item in recommendations.slice(0, 12)" :key="item.id" class="glass-card media-card cursor-pointer" @click="openRecommendation(item)">
+            <v-card v-for="item in recommendations.slice(0, 12)" :key="item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail('tmdb')" @click="openRecommendation(item)">
               <div class="media-card__poster">
                 <v-img
                   v-if="item.poster_path"

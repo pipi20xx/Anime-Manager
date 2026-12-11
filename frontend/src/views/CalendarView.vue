@@ -16,7 +16,7 @@ import { calendarApi, bangumiApi, configApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
 import { useNavigationStore } from '@/stores'
-import { EmptyState, DialogTitle } from '@/components/common'
+import { EmptyState, DialogTitle, PosterImage } from '@/components/common'
 
 defineOptions({ name: 'CalendarView' })
 
@@ -490,15 +490,7 @@ onMounted(() => {
         >
           <!-- 海报 -->
           <div class="track-card__poster">
-            <v-img
-              v-if="item.posterPath"
-              :src="getImg(item.posterPath)"
-              cover
-            >
-              <template #placeholder>
-                <v-skeleton-loader type="image" />
-              </template>
-            </v-img>
+            <PosterImage v-if="item.posterPath" :src="getImg(item.posterPath)" cover />
             <div v-else class="track-card__placeholder">
               <span>{{ item.title.charAt(0) }}</span>
             </div>

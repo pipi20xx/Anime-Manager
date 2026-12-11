@@ -28,7 +28,7 @@ withDefaults(
   }>(),
   {
     src: '',
-    aspectRatio: '2/3',
+    aspectRatio: '',
     rounded: 'lg',
     cover: true,
     alt: '',
@@ -90,7 +90,8 @@ const failed = ref(false)
 
 .poster-image__fallback--static {
   inline-size: 100%;
-  block-size: auto;
+  block-size: 100%;
+  min-block-size: 100%;
 }
 
 @keyframes poster-image-in {

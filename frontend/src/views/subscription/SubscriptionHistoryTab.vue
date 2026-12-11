@@ -276,7 +276,7 @@ defineExpose({ fetchHistory, fetchStats })
       <div class="sub-history-list">
       <v-card
         v-for="row in rows" :key="row.id"
-        class="org-history-item glass-card mb-3 pa-4 cursor-pointer"
+        class="org-history-item glass-card mb-3 pa-4 cursor-pointer am-cv-auto"
         @click="openDetail(row)"
       >
         <!-- 头部：海报 + 番剧名 + 类型 + 时间 -->

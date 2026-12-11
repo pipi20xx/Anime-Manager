@@ -19,7 +19,7 @@ import JackettFillModal from './JackettFillModal.vue'
 import PriorityRuleModal from './PriorityRuleModal.vue'
 import SubscriptionTemplateModal from './SubscriptionTemplateModal.vue'
 import RssDetectModal from './RssDetectModal.vue'
-import { AsyncState, DialogTitle } from '@/components/common'
+import { AsyncState, DialogTitle, PosterImage } from '@/components/common'
 
 defineOptions({ name: 'SubscriptionsTab' })
 
@@ -307,13 +307,7 @@ defineExpose({ fetchSubscriptions })
         <v-card class="glass-card hover-lift sub-card w-100" @click="openEditSub(sub)">
           <!-- 海报 -->
           <div class="sub-poster-box">
-            <v-img
-              v-if="sub.poster_path"
-              :src="getImg(sub.poster_path)"
-              cover
-            >
-              <template #placeholder><v-skeleton-loader type="image" /></template>
-            </v-img>
+            <PosterImage v-if="sub.poster_path" :src="getImg(sub.poster_path)" cover />
             <div v-else class="poster-placeholder w-100 h-100">
               <v-icon size="40" color="grey">mdi-television-classic</v-icon>
             </div>

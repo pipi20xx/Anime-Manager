@@ -8,7 +8,7 @@
 import { ref, reactive } from 'vue'
 import { useNotification, useConfirm, useDragSort } from '@/composables'
 import RuleEditModal from './RuleEditModal.vue'
-import { EmptyState } from '@/components/common'
+import { AsyncState } from '@/components/common'
 
 defineOptions({ name: 'RulesTab' })
 
@@ -117,13 +117,20 @@ async function duplicateRule(index: number) {
       <v-btn variant="tonal" color="primary" prepend-icon="mdi-plus" @click="openAddRule">添加规则</v-btn>
     </div>
 
-    <v-row v-if="loading && !rules.length">
-      <v-col v-for="i in 3" :key="i" cols="12" sm="6" md="4">
-        <v-skeleton-loader type="card" />
-      </v-col>
-    </v-row>
-
-    <v-row v-else-if="rules.length > 0">
+    <AsyncState
+      :loading="loading && !rules.length"
+      :empty="!loading && !rules.length"
+      empty-icon="mdi-form-textbox"
+      empty-title="暂无重命名规则"
+    >
+      <template #loading>
+        <v-row>
+          <v-col v-for="i in 3" :key="i" cols="12" sm="6" md="4">
+            <v-skeleton-loader type="card" />
+          </v-col>
+        </v-row>
+      </template>
+      <v-row>
       <v-col
         v-for="(rule, index) in rules"
         :key="rule.id"
@@ -164,8 +171,7 @@ async function duplicateRule(index: number) {
         </v-card>
       </v-col>
     </v-row>
-
-    <EmptyState v-else icon="mdi-form-textbox" title="暂无重命名规则" />
+    </AsyncState>
 
     <!-- 规则编辑弹窗 -->
     <RuleEditModal

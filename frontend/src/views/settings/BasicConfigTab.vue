@@ -292,7 +292,7 @@ onMounted(() => {
 
     <!-- SYTMDB 设置 -->
     <v-card class="glass-card mb-4">
-      <SectionHeader card-title icon="mdi-sync-circle-outline" title="SYTMDB 设置" />
+      <SectionHeader card-title icon="mdi-sync" title="SYTMDB 设置" />
       <v-divider />
       <v-card-text class="pa-4">
         <v-alert type="info" variant="tonal" density="compact" class="mb-4">

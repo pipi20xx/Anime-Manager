@@ -421,7 +421,7 @@ onMounted(() => {
 
       <EmptyState
         v-else-if="!groups.length"
-        icon="mdi-magnet-off"
+        icon="mdi-magnet"
         title="该番在 AniBT 暂无种子"
         description="可能尚未收录，或站点暂无该番发布。"
       />
@@ -501,7 +501,7 @@ onMounted(() => {
           </div>
         </v-card>
 
-        <EmptyState v-if="!visibleSeeds.length" icon="mdi-magnet-off" title="没有匹配的种子" />
+        <EmptyState v-if="!visibleSeeds.length" icon="mdi-magnet" title="没有匹配的种子" />
         <div v-else class="anibt-grid--seeds">
           <AniBtSeedCard
             v-for="seed in visibleSeeds"

@@ -12,6 +12,7 @@ import { bangumiApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
 import { useNavigationStore } from '@/stores'
+import { PosterImage } from '@/components/common'
 
 defineOptions({ name: 'SeasonalTab' })
 
@@ -228,15 +229,7 @@ watch([selectedYear, selectedSeason], () => {
           @click="openDetail(item)"
         >
           <div class="media-card__poster">
-            <v-img
-              v-if="item.image"
-              :src="getPoster(item.image)"
-              cover
-            >
-              <template #placeholder>
-                <v-skeleton-loader type="image" />
-              </template>
-            </v-img>
+            <PosterImage v-if="item.image" :src="getPoster(item.image)" cover />
             <span v-if="item.platform" class="media-card__type media-card__type--bgm">{{ item.platform }}</span>
             <span v-if="item.rating" class="media-card__rating">⭐ {{ Number(item.rating).toFixed(1) }}</span>
             <!-- 播出时间徽章 -->

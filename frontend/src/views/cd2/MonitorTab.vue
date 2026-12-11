@@ -328,7 +328,7 @@ onMounted(() => {
       <v-list v-else class="py-0">
         <v-list-item v-for="item in status.watching" :key="item.path" class="px-2">
           <template #prepend>
-            <v-icon>mdi-file-transfer-outline</v-icon>
+            <v-icon>mdi-file-move-outline</v-icon>
           </template>
           <v-list-item-title class="text-body-2 text-truncate">{{ item.name }}</v-list-item-title>
           <v-list-item-subtitle class="text-caption">

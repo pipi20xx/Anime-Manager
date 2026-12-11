@@ -339,7 +339,7 @@ function itemSubtitle(item: ScanItem): string {
       variant="outlined"
       class="mb-4"
     >
-      <v-btn value="ext" prepend-icon="mdi-file-extension-outline">按扩展名</v-btn>
+      <v-btn value="ext" prepend-icon="mdi-file-code-outline">按扩展名</v-btn>
       <v-btn value="name" prepend-icon="mdi-file-search-outline">按文件名</v-btn>
       <v-btn value="duplicate" prepend-icon="mdi-content-duplicate">重复副本</v-btn>
     </v-btn-toggle>

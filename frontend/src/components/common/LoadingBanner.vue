@@ -15,7 +15,7 @@ withDefaults(defineProps<{ text?: string }>(), { text: '' })
 </script>
 
 <template>
-  <div class="loading-banner" role="status" aria-live="polite">
+  <div class="loading-banner" role="status" aria-live="polite" aria-busy="true">
     <div class="loading-banner__content" :class="{ 'loading-banner__content--with-text': Boolean(text) }">
       <div class="wave-loader">
         <span class="wave-dot" />

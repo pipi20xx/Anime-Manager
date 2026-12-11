@@ -13,7 +13,7 @@ import { exploreApi, subscriptionApi } from '@/api'
 import { useNotification } from '@/composables'
 import { getImg } from '@/composables/useDataCenter'
 import { useNavigationStore } from '@/stores'
-import { EmptyState } from '@/components/common'
+import { EmptyState, PosterImage } from '@/components/common'
 
 defineOptions({ name: 'SearchTab' })
 
@@ -21,6 +21,29 @@ const { error: showError } = useNotification()
 const navStore = useNavigationStore()
 
 const keyword = ref('')
+const SEARCH_HISTORY_KEY = 'apm_explore_search_history'
+const searchHistory = ref<string[]>([])
+function loadSearchHistory() {
+  try {
+    const raw = localStorage.getItem(SEARCH_HISTORY_KEY)
+    if (raw) searchHistory.value = JSON.parse(raw) || []
+  } catch { /* ignore */ }
+}
+function pushSearchHistory(kw: string) {
+  const k = String(kw || '').trim()
+  if (!k) return
+  searchHistory.value = [k, ...searchHistory.value.filter(x => x !== k)].slice(0, 8)
+  try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(searchHistory.value)) } catch { /* ignore */ }
+}
+function clearSearchHistory() {
+  searchHistory.value = []
+  try { localStorage.removeItem(SEARCH_HISTORY_KEY) } catch { /* ignore */ }
+}
+function searchFromHistory(kw: string) {
+  keyword.value = kw
+  doSearch()
+}
+loadSearchHistory()
 const loading = ref(false)
 const error = ref<string | null>(null)
 const hasSearched = ref(false)
@@ -83,10 +106,8 @@ async function doSearch(retryCount = 0) {
   results.value = { bangumi: [], tmdb_movie: [], tmdb_tv: [] }
   const MAX_RETRIES = 3
 
-  // 记忆搜索关键词
-  if (keyword.value) {
-    localStorage.setItem('apm_explore_last_keyword', keyword.value)
-  }
+  // 记忆搜索关键词（历史列表）
+  pushSearchHistory(keyword.value)
 
   try {
     await fetchSubscriptions()
@@ -185,6 +206,21 @@ onMounted(() => {
       </v-text-field>
     </div>
 
+    <!-- 最近搜索 -->
+    <div v-if="searchHistory.length" class="d-flex align-center ga-2 flex-wrap justify-center mb-6">
+      <span class="text-caption text-medium-emphasis">最近搜索：</span>
+      <v-chip
+        v-for="kw in searchHistory"
+        :key="kw"
+        size="small"
+        variant="tonal"
+        label
+        class="cursor-pointer"
+        @click="searchFromHistory(kw)"
+      >{{ kw }}</v-chip>
+      <v-btn size="x-small" variant="text" @click="clearSearchHistory">清空</v-btn>
+    </div>
+
     <!-- 加载中 -->
     <div v-if="loading" class="text-center pa-12">
       <v-progress-circular indeterminate size="48" color="primary" />
@@ -220,15 +256,7 @@ onMounted(() => {
         <div class="media-card-grid">
           <v-card v-for="item in results.bangumi" :key="'bgm-' + item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail('bangumi')" @click="openBangumi(item)">
               <div class="media-card__poster">
-                <v-img
-                  v-if="getBgmPoster(item)"
-                  :src="getBgmPoster(item)"
-                  cover
-                >
-                  <template #placeholder>
-                    <v-skeleton-loader type="image" />
-                  </template>
-                </v-img>
+                <PosterImage v-if="getBgmPoster(item)" :src="getBgmPoster(item)" cover />
                 <span v-if="item.platform" class="media-card__type media-card__type--bgm">{{ item.platform }}</span>
                 <span v-if="item.vote_average || item.rating" class="media-card__rating">⭐ {{ Number(item.vote_average || item.rating).toFixed(1) }}</span>
                 <!-- 播出时间徽章 -->
@@ -259,15 +287,7 @@ onMounted(() => {
         <div class="media-card-grid">
           <v-card v-for="item in results.tmdb_movie" :key="'mv-' + item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail('tmdb')" @click="openTmdb(item, 'movie')">
             <div class="media-card__poster">
-              <v-img
-                v-if="getTmdbPoster(item)"
-                :src="getTmdbPoster(item)"
-                cover
-              >
-                <template #placeholder>
-                  <v-skeleton-loader type="image" />
-                </template>
-              </v-img>
+              <PosterImage v-if="getTmdbPoster(item)" :src="getTmdbPoster(item)" cover />
               <span class="media-card__type media-card__type--tmdb-movie">电影</span>
               <span v-if="item.vote_average" class="media-card__rating">⭐ {{ item.vote_average?.toFixed(1) }}</span>
               <div v-if="isSubscribed(item, 'tmdb')" class="media-card__sub-badge">
@@ -292,15 +312,7 @@ onMounted(() => {
         <div class="media-card-grid">
           <v-card v-for="item in results.tmdb_tv" :key="'tv-' + item.id" class="glass-card media-card cursor-pointer" @pointerenter="navStore.prefetchDetail('tmdb')" @click="openTmdb(item, 'tv')">
             <div class="media-card__poster">
-              <v-img
-                v-if="getTmdbPoster(item)"
-                :src="getTmdbPoster(item)"
-                cover
-              >
-                <template #placeholder>
-                  <v-skeleton-loader type="image" />
-                </template>
-              </v-img>
+              <PosterImage v-if="getTmdbPoster(item)" :src="getTmdbPoster(item)" cover />
               <span class="media-card__type media-card__type--tmdb-tv">剧集</span>
               <span v-if="item.vote_average" class="media-card__rating">⭐ {{ item.vote_average?.toFixed(1) }}</span>
               <div v-if="isSubscribed(item, 'tmdb')" class="media-card__sub-badge">

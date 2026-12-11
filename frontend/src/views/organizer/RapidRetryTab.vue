@@ -188,7 +188,7 @@ defineExpose({ fetchList })
       <v-card
         v-for="item in recordList"
         :key="item.id"
-        class="org-history-item glass-card mb-3 pa-4"
+        class="org-history-item glass-card mb-3 pa-4 am-cv-auto"
       >
         <!-- 1. Header: 文件名 + 状态 -->
         <div class="d-flex align-center justify-space-between ga-2">

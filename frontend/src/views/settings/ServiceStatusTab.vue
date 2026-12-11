@@ -278,7 +278,7 @@ onUnmounted(() => {
                 <div class="d-flex align-center justify-space-between mb-1">
                   <div class="d-flex align-center ga-2">
                     <v-icon size="14" :color="monitor.queue_size > 0 ? 'warning' : 'success'">
-                      {{ monitor.queue_size > 0 ? 'mdi-tray-pending' : 'mdi-tray' }}
+                      {{ monitor.queue_size > 0 ? 'mdi-tray' : 'mdi-tray' }}
                     </v-icon>
                     <span class="text-caption" :class="monitor.queue_size > 0 ? 'text-warning' : 'text-medium-emphasis'">
                       队列: {{ monitor.queue_size }} 个文件待处理
