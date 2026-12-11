@@ -22,18 +22,26 @@ async def search_jackett(
     indexer: Optional[str] = "all",
     recognize: bool = False,
     limit: Optional[int] = None,
+    offset: Optional[int] = None,
 ):
     """
     通过 Jackett 聚合搜索资源。可选指定特定的 Indexer ID。
 
     recognize=true 时顺带做识别（额外返回 tmdb_id / tmdb_title / season / episode 等字段），
     与订阅补全共用 search_service 的同一套「搜索 + 识别」实现，只是不推送下载。
+
+    传入 limit 时走分页模式（返回 {items,total,offset,limit}，供前端触底加载）；
+    不传 limit 时保持旧行为（返回完整数组）。
     """
     from search_service import SearchService
 
     if recognize:
         return await SearchService.search_with_recognition(
             keyword, indexer=indexer or "all", limit=limit
+        )
+    if limit is not None:
+        return await SearchService.search_paged(
+            keyword, indexer=indexer or "all", offset=offset or 0, limit=limit
         )
     return await SearchService.search(keyword, indexer=indexer or "all")
 

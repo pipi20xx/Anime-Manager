@@ -19,6 +19,7 @@
 
 import asyncio
 import logging
+import time
 import uuid
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -39,6 +40,14 @@ logger = logging.getLogger("SearchService")
 # 进度回调：接收与前端 NDJSON 一致的 dict（{"type": ..., "message": ...}）
 ProgressLogger = Callable[[Dict[str, Any]], Awaitable[None]]
 
+# ---- 资源搜索分页缓存 ----
+# Jackett 聚合搜索单次很慢（可达 40s+）。翻页时按 (keyword, indexer) 缓存全量结果，
+# 后续页直接从缓存切片，避免每页都重查 Jackett。
+_SEARCH_CACHE: Dict[Tuple[str, str], Tuple[float, List[Dict[str, str]]]] = {}
+_SEARCH_LOCKS: Dict[Tuple[str, str], asyncio.Lock] = {}
+_SEARCH_CACHE_TTL = 600  # 秒
+_SEARCH_CACHE_MAX = 20
+
 
 def _recognize_config() -> Dict[str, Any]:
     """识别参数统一取值，避免各处自己读 config 导致行为不一致。"""
@@ -57,6 +66,53 @@ class SearchService:
     async def search(keyword: str, indexer: str = "all") -> List[Dict[str, str]]:
         """纯搜索，返回原始结果列表（title/link/guid/size/description/indexer）。"""
         return await JackettClient.search(keyword, indexer=indexer or "all")
+
+    @classmethod
+    async def search_paged(
+        cls,
+        keyword: str,
+        indexer: str = "all",
+        offset: int = 0,
+        limit: int = 30,
+    ) -> Dict[str, Any]:
+        """分页搜索，返回 {items, total, offset, limit}。
+
+        Jackett 聚合搜索单次很慢，这里按 (keyword, indexer) 缓存全量结果（TTL 600s），
+        翻页直接从缓存切片，首次请求才会真正请求 Jackett。
+        """
+        key: Tuple[str, str] = ((keyword or "").strip(), (indexer or "all"))
+
+        def _fresh() -> Optional[Tuple[float, List[Dict[str, str]]]]:
+            entry = _SEARCH_CACHE.get(key)
+            if entry and time.time() - entry[0] < _SEARCH_CACHE_TTL:
+                return entry
+            return None
+
+        cached = _fresh()
+        if cached is None:
+            lock = _SEARCH_LOCKS.setdefault(key, asyncio.Lock())
+            async with lock:
+                cached = _fresh()
+                if cached is None:
+                    results = await cls.search(keyword, indexer or "all")
+                    cached = (time.time(), results)
+                    _SEARCH_CACHE[key] = cached
+                    if len(_SEARCH_CACHE) > _SEARCH_CACHE_MAX:
+                        oldest = sorted(_SEARCH_CACHE.items(), key=lambda kv: kv[1][0])
+                        for k, _ in oldest[: len(_SEARCH_CACHE) - _SEARCH_CACHE_MAX]:
+                            _SEARCH_CACHE.pop(k, None)
+
+        results = cached[1]
+        total = len(results)
+        try:
+            off = max(0, int(offset or 0))
+        except (TypeError, ValueError):
+            off = 0
+        try:
+            lim = max(1, min(200, int(limit or 30)))
+        except (TypeError, ValueError):
+            lim = 30
+        return {"items": results[off : off + lim], "total": total, "offset": off, "limit": lim}
 
     @staticmethod
     async def get_indexers() -> List[Dict[str, str]]:

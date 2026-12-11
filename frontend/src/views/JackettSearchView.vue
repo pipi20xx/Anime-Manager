@@ -4,7 +4,7 @@
  *
  * 功能: 全网资源聚合搜索与下载
  */
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { clientsApi, api } from '@/api'
 import { useNotification } from '@/composables'
@@ -23,6 +23,11 @@ const keyword = ref('')
 const loading = ref(false)
 const results = ref<any[]>([])
 const searched = ref(false)
+// 分页 / 触底加载
+const PAGE_SIZE = 30
+const total = ref(0)
+const hasMore = ref(true)
+const loadingMore = ref(false)
 const clients = ref<any[]>([])
 const downloadDialog = ref<InstanceType<typeof DownloadTaskDialog> | null>(null)
 const processDialog = ref<InstanceType<typeof ResourceProcessDialog> | null>(null)
@@ -64,25 +69,82 @@ async function fetchClients() {
   }
 }
 
-async function handleSearch() {
-  // clearable 清空后 keyword 为 null,axios 会直接丢弃 null 参数导致后端 422,归一化为空字符串
+async function fetchPage(append = false) {
+  if (append && (!hasMore.value || loadingMore.value || loading.value)) return
   const kw = (keyword.value ?? '').trim()
-  loading.value = true
-  recognizedMap.value = {}
-  recognizingKey.value = null
-  selectedKeys.value = new Set()
+  if (!append) {
+    loading.value = true
+    results.value = []
+    total.value = 0
+    hasMore.value = true
+    recognizedMap.value = {}
+    recognizingKey.value = null
+    selectedKeys.value = new Set()
+  } else {
+    loadingMore.value = true
+  }
   try {
-    const data = await api.get<any[]>('/api/jackett/search', {
-      params: { keyword: kw, indexer: selectedIndexerId.value },
+    const data = await api.get<any>('/api/jackett/search', {
+      params: {
+        keyword: kw,
+        indexer: selectedIndexerId.value,
+        offset: append ? results.value.length : 0,
+        limit: PAGE_SIZE,
+      },
     })
-    results.value = Array.isArray(data) ? data : []
+    const items: any[] = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
+    const totalCount = typeof data?.total === 'number' ? data.total : items.length
+    results.value = append ? results.value.concat(items) : items
+    total.value = totalCount
+    hasMore.value = results.value.length < totalCount
     searched.value = true
   } catch (e) {
     showError('搜索失败')
+    if (!append) hasMore.value = false
   } finally {
     loading.value = false
+    loadingMore.value = false
   }
 }
+
+function handleSearch() {
+  fetchPage(false)
+}
+
+// ---------- 触底自动加载（与元数据资产同款：IntersectionObserver 哨兵） ----------
+const sentinelRef = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | null = null
+
+function setupObserver() {
+  cleanupObserver()
+  nextTick(() => {
+    const el = sentinelRef.value
+    if (!el) return
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !loading.value && !loadingMore.value && hasMore.value) {
+          fetchPage(true)
+        }
+      },
+      { rootMargin: '300px' },
+    )
+    observer.observe(el)
+  })
+}
+function cleanupObserver() {
+  if (observer) {
+    observer.disconnect()
+    observer = null
+  }
+}
+watch(
+  () => results.value.length,
+  () => {
+    if (hasMore.value) setupObserver()
+    else cleanupObserver()
+  },
+)
+onUnmounted(cleanupObserver)
 
 function openDownload(item: any) {
   downloadDialog.value?.open({
@@ -291,7 +353,7 @@ onMounted(() => {
         <!-- 批量选择工具条 -->
         <v-card class="glass-card pa-3" flat>
           <div class="d-flex align-center ga-3 flex-wrap">
-            <v-chip size="small" variant="tonal">已选 {{ selectedResults.length }} / {{ results.length }}</v-chip>
+            <v-chip size="small" variant="tonal">已选 {{ selectedResults.length }} · 已加载 {{ results.length }} / {{ total }}</v-chip>
             <v-spacer />
             <v-btn size="small" variant="text" @click="selectAllRows">全选</v-btn>
             <v-btn size="small" variant="text" @click="clearRows">清空</v-btn>
@@ -384,6 +446,15 @@ onMounted(() => {
             </div>
           </v-card-text>
         </v-card>
+
+        <!-- 触底加载哨兵 + 状态 -->
+        <div ref="sentinelRef"></div>
+        <div v-if="loadingMore" class="d-flex justify-center pa-3">
+          <v-progress-circular indeterminate color="primary" size="24" />
+        </div>
+        <div v-else-if="!hasMore" class="text-center text-caption text-medium-emphasis pa-2">
+          已加载全部（共 {{ total }} 条）
+        </div>
       </div>
 
       <v-card v-else-if="!searched" class="glass-card">
