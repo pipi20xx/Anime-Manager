@@ -205,30 +205,32 @@ onMounted(() => {
     <!-- 搜索栏 -->
     <v-card class="glass-card mb-4">
       <v-card-text class="pa-4">
-        <v-text-field
-          v-model="keyword"
-          placeholder="输入动画名称、电影关键字..."
-          prepend-inner-icon="mdi-magnify"
-          variant="outlined"
-          density="comfortable"
-          hide-details
-          clearable
-          @keyup.enter="handleSearch"
-        >
-          <template #append-inner>
-            <v-btn variant="tonal" color="primary" size="small" :loading="loading" @click="handleSearch">
-              搜索
-            </v-btn>
-          </template>
-        </v-text-field>
-        <v-row class="mt-2" align="center">
-          <v-col cols="12" md="6">
+        <v-row align="center">
+          <v-col cols="12" md="8">
+            <v-text-field
+              v-model="keyword"
+              placeholder="输入动画名称、电影关键字..."
+              prepend-inner-icon="mdi-magnify"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+              clearable
+              @keyup.enter="handleSearch"
+            >
+              <template #append-inner>
+                <v-btn variant="tonal" color="primary" size="small" :loading="loading" @click="handleSearch">
+                  搜索
+                </v-btn>
+              </template>
+            </v-text-field>
+          </v-col>
+          <v-col cols="12" md="4">
             <v-select
               v-model="selectedIndexerId"
               :items="indexers.map(i => ({ title: i.name, value: i.id }))"
               label="搜索范围"
               variant="outlined"
-              density="compact"
+              density="comfortable"
               hide-details
             />
           </v-col>
