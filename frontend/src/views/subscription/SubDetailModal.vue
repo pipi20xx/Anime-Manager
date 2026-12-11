@@ -259,7 +259,9 @@ watch(() => props.show, (val) => {
           <!-- 顶部信息区 -->
           <div class="detail-header">
             <div class="detail-poster">
-              <v-img v-if="posterUrl" :src="posterUrl" cover aspect-ratio="2/3" class="rounded-lg" />
+              <v-img v-if="posterUrl" :src="posterUrl" cover aspect-ratio="2/3" class="rounded-lg">
+                <template #placeholder><v-skeleton-loader type="image" /></template>
+              </v-img>
               <div v-else class="poster-placeholder w-100 h-100">
                 <v-icon size="40" color="grey">{{ isMovie ? 'mdi-filmstrip' : 'mdi-television-classic' }}</v-icon>
               </div>

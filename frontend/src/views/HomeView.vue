@@ -176,7 +176,9 @@ const filteredLogs = computed(() => {
                             @click="store.selectSandboxResult(res)"
                           >
                             <v-avatar v-if="res.poster_path" size="50" rounded="lg" class="mr-3 flex-shrink-0">
-                              <v-img :src="store.getImg(res.poster_path)" cover />
+                              <v-img :src="store.getImg(res.poster_path)" cover>
+                                <template #placeholder><v-skeleton-loader type="image" /></template>
+                              </v-img>
                             </v-avatar>
                             <div class="flex-grow-1" style="min-width: 0">
                               <div class="font-weight-medium text-body-2 text-truncate">{{ res.title || res.name }}</div>
@@ -250,7 +252,9 @@ const filteredLogs = computed(() => {
                           aspect-ratio="2/3"
                           max-height="220"
                           class="recog-poster"
-                        />
+                        >
+                          <template #placeholder><v-skeleton-loader type="image" /></template>
+                        </v-img>
                       </v-col>
                       <!-- 详情 -->
                       <v-col cols="12" sm="9" md="10">
@@ -468,7 +472,9 @@ const filteredLogs = computed(() => {
                                 cover
                                 aspect-ratio="2/3"
                                 class="tmdb-small-poster"
-                              />
+                              >
+                                <template #placeholder><v-skeleton-loader type="image" /></template>
+                              </v-img>
                               <div v-else class="poster-placeholder poster-placeholder--dashed tmdb-no-poster">N/A</div>
                             </div>
                             <!-- 信息 -->

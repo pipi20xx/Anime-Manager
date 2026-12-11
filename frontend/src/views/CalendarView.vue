@@ -462,8 +462,8 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 加载状态 -->
-    <template v-if="loading">
+    <!-- 加载状态（仅首屏/无数据时显示；刷新时保留旧内容，避免整块闪烁） -->
+    <template v-if="loading && !trackingList.length">
       <div class="track-card-grid">
         <v-skeleton-loader v-for="i in 4" :key="i" type="card" />
       </div>
@@ -560,7 +560,7 @@ onMounted(() => {
                 <div class="d-flex ga-2">
                   <v-btn color="error" variant="tonal" size="small" prepend-icon="mdi-delete-sweep-outline" @click="clearAllSubjects">清理全部</v-btn>
                   <v-btn color="warning" variant="tonal" size="small" prepend-icon="mdi-broom" @click="clearExpiredSubjects">清理过期</v-btn>
-                  <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-refresh" @click="refreshAllSubjects">全部刷新</v-btn>
+                  <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-refresh" :loading="loading" @click="refreshAllSubjects">全部刷新</v-btn>
                 </div>
               </div>
 

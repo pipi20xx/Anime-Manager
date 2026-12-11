@@ -219,7 +219,9 @@ onMounted(() => {
               rounded="xl"
               aspect-ratio="3/4"
               class="elevation-4"
-            />
+            >
+              <template #placeholder><v-skeleton-loader type="image" /></template>
+            </v-img>
           </v-col>
 
           <!-- 信息 -->
@@ -443,7 +445,9 @@ onMounted(() => {
                   v-if="item.image"
                   :src="getImg(item.image)"
                   cover
-                />
+                >
+                  <template #placeholder><v-skeleton-loader type="image" /></template>
+                </v-img>
                 <span v-if="item.platform" class="media-card__type media-card__type--bgm">{{ item.platform }}</span>
               </div>
               <div class="media-card__info">

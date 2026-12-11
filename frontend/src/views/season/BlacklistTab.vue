@@ -86,7 +86,7 @@ onUnmounted(cleanupBlacklistObserver)
         @keyup.enter="store.addBlacklist"
       />
       <v-btn variant="tonal" color="primary" prepend-icon="mdi-plus" @click="store.addBlacklist">添加</v-btn>
-      <v-btn variant="text" prepend-icon="mdi-refresh" @click="store.loadBlacklistMeta">刷新</v-btn>
+      <v-btn variant="text" prepend-icon="mdi-refresh" :loading="store.blacklistLoading" @click="store.loadBlacklistMeta">刷新</v-btn>
     </div>
 
     <v-alert type="info" variant="tonal" density="compact" class="mb-3">

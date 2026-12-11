@@ -320,7 +320,9 @@ watch(() => props.modelValue, (newVal) => {
                 class="search-result-item"
                 @click="selectSearchResult(res)"
               >
-                <v-img v-if="res.poster_path" :src="getImg(res.poster_path)" width="50" height="75" cover class="rounded" />
+                <v-img v-if="res.poster_path" :src="getImg(res.poster_path)" width="50" height="75" cover class="rounded">
+                  <template #placeholder><v-skeleton-loader type="image" /></template>
+                </v-img>
                 <div v-else class="poster-placeholder-sm">无</div>
                 <div class="search-result-info">
                   <div class="search-result-title">{{ res.title }} ({{ res.year }})</div>
@@ -354,7 +356,9 @@ watch(() => props.modelValue, (newVal) => {
                     aspect-ratio="2/3"
                     max-height="220"
                     class="recog-poster"
-                  />
+                  >
+                    <template #placeholder><v-skeleton-loader type="image" /></template>
+                  </v-img>
                 </v-col>
                 <!-- 详情 -->
                 <v-col cols="12" sm="9" md="10">

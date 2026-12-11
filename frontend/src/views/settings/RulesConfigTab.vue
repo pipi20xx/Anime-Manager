@@ -7,7 +7,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { configApi } from '@/api'
 import { useNotification } from '@/composables'
-import { SectionHeader } from '@/components/common'
+import { AsyncState, SectionHeader } from '@/components/common'
 
 defineOptions({ name: 'RulesConfigTab' })
 
@@ -107,11 +107,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <div v-if="loading" class="d-flex justify-center pa-8">
-    <v-progress-circular indeterminate color="primary" size="32" />
-  </div>
+  <AsyncState :loading="loading">
+    <template #loading>
+      <div class="d-flex justify-center pa-8">
+        <v-progress-circular indeterminate color="primary" size="32" />
+      </div>
+    </template>
 
-  <div v-else class="rules-config-tab">
+    <div class="rules-config-tab">
     <!-- 工具栏 -->
     <div class="d-flex justify-end align-center ga-2 mb-4">
       <v-btn color="primary" variant="tonal" :loading="syncLoading" prepend-icon="mdi-sync" @click="refreshRemoteRules">
@@ -281,5 +284,6 @@ onMounted(() => {
         </v-row>
       </v-card-text>
     </v-card>
-  </div>
+    </div>
+  </AsyncState>
 </template>

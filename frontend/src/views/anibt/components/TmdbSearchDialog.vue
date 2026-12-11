@@ -143,7 +143,9 @@ watch(open, (value) => {
           >
             <v-card-text class="d-flex ga-3">
               <div class="tmdb-result__poster">
-                <v-img v-if="item.poster_path" :src="getImg(item.poster_path)" cover />
+                <v-img v-if="item.poster_path" :src="getImg(item.poster_path)" cover>
+                  <template #placeholder><v-skeleton-loader type="image" /></template>
+                </v-img>
                 <div v-else class="tmdb-result__ph"><v-icon icon="mdi-image-off-outline" size="18" /></div>
               </div>
               <div class="flex-grow-1" style="min-width: 0">

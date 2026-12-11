@@ -275,7 +275,9 @@ defineExpose({ fetchHistory, fetchStats })
         <div class="d-flex align-start justify-space-between ga-3">
           <div class="d-flex align-center ga-3 flex-grow-1 min-width-0">
             <v-avatar v-if="row.poster_path" size="52" rounded class="flex-shrink-0">
-              <v-img :src="getImg(row.poster_path)" cover />
+              <v-img :src="getImg(row.poster_path)" cover>
+                <template #placeholder><v-skeleton-loader type="image" /></template>
+              </v-img>
             </v-avatar>
             <div class="min-width-0">
               <div class="d-flex align-center ga-2 flex-wrap">

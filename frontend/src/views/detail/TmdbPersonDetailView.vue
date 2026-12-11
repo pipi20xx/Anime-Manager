@@ -123,7 +123,9 @@ onMounted(() => {
               rounded="xl"
               aspect-ratio="2/3"
               class="elevation-4"
-            />
+            >
+              <template #placeholder><v-skeleton-loader type="image" /></template>
+            </v-img>
             <v-avatar v-else size="200" rounded="xl" color="surface-variant">
               <v-icon icon="mdi-account" size="80" />
             </v-avatar>

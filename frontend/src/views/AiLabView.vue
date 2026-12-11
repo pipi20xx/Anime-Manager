@@ -827,6 +827,7 @@ registerHeaderTab({
 
       <!-- 助手配置 -->
       <v-window-item value="config">
+        <v-progress-linear v-if="configLoading" indeterminate color="primary" class="mb-3" />
         <div class="d-flex justify-end mb-4">
           <v-btn variant="tonal" color="primary" :loading="saveLoading" prepend-icon="mdi-content-save-outline" @click="saveConfig">
             保存全部修改

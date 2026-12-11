@@ -396,8 +396,8 @@ function jumpToDay(date: string) {
 
 <template>
   <div class="schedule-tab pa-4">
-    <!-- 加载骨架屏 -->
-    <template v-if="loading">
+    <!-- 加载骨架屏（仅首屏/无数据时显示；刷新时保留旧内容，避免整块闪烁） -->
+    <template v-if="loading && !days.length">
       <div class="schedule-head mb-4">
         <v-skeleton-loader type="text" width="180" />
       </div>
@@ -433,7 +433,7 @@ function jumpToDay(date: string) {
           </div>
         </div>
         <div class="schedule-head__actions">
-          <v-btn size="small" icon="mdi-refresh" title="刷新" @click="load" />
+          <v-btn size="small" icon="mdi-refresh" title="刷新" :loading="loading" @click="load" />
         </div>
       </div>
 

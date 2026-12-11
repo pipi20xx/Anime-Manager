@@ -18,7 +18,6 @@ const loading = ref(false)
 const saving = ref(false)
 const testTgLoading = ref(false)
 const spaceCleanupPreview = ref<any>(null)
-const spaceCleanupLoading = ref(false)
 const spaceCleanupRunning = ref(false)
 // 按规则索引存储预览结果
 const rulePreviews = ref<Record<number, any>>({})

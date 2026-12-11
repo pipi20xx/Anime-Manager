@@ -396,7 +396,7 @@ onUnmounted(() => {
       <v-btn variant="tonal" size="small" color="primary" prepend-icon="mdi-replay"
              :loading="replayingAll" :disabled="replayingAll || totalCount === 0" @click="replayFiltered">重试</v-btn>
       <v-btn variant="tonal" size="small" color="error" prepend-icon="mdi-spray-bottle" @click="clearEvents">清理</v-btn>
-      <v-btn variant="tonal" size="small" color="primary" prepend-icon="mdi-refresh" @click="fetchEvents()">刷新</v-btn>
+      <v-btn variant="tonal" size="small" color="primary" prepend-icon="mdi-refresh" :loading="loading" @click="fetchEvents()">刷新</v-btn>
     </div>
 
     <!-- 事件列表 -->

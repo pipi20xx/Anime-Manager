@@ -471,7 +471,9 @@ onUnmounted(() => {
               <!-- 头部：海报 + 基本信息 -->
               <div class="d-flex ga-4 mb-5">
                 <div style="flex-shrink:0">
-                  <v-img v-if="editForm.poster_path" :src="getImg(editForm.poster_path)" width="140" height="210" cover style="border-radius:12px" />
+                  <v-img v-if="editForm.poster_path" :src="getImg(editForm.poster_path)" width="140" height="210" cover style="border-radius:12px">
+                    <template #placeholder><v-skeleton-loader type="image" /></template>
+                  </v-img>
                 </div>
                 <div class="flex-grow-1">
                   <h3 class="text-h6 font-weight-bold mb-1">{{ fullData.title || fullData.name || editForm.title }}</h3>
@@ -604,7 +606,9 @@ onUnmounted(() => {
                 <div class="dc-section-title">季度信息</div>
                 <div class="d-flex flex-column ga-2">
                   <div v-for="s in fullData.seasons" :key="s.id" class="dc-meta-box d-flex ga-3">
-                    <v-img v-if="s.poster_path" :src="getImg(s.poster_path)" width="40" height="60" cover class="dc-season-poster" />
+                    <v-img v-if="s.poster_path" :src="getImg(s.poster_path)" width="40" height="60" cover class="dc-season-poster">
+                      <template #placeholder><v-skeleton-loader type="image" /></template>
+                    </v-img>
                     <div v-else class="dc-season-poster-placeholder d-flex align-center justify-center"><span class="text-caption font-weight-bold">S{{ s.season_number }}</span></div>
                     <div>
                       <div class="text-body-2 font-weight-medium">{{ s.name }}</div>

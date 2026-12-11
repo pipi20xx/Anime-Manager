@@ -303,7 +303,9 @@ onMounted(() => {
               rounded="xl"
               aspect-ratio="2/3"
               class="elevation-4"
-            />
+            >
+              <template #placeholder><v-skeleton-loader type="image" /></template>
+            </v-img>
           </v-col>
 
           <!-- 信息 -->

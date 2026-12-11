@@ -313,7 +313,7 @@ watch(() => props.logs?.length, () => {
       <v-card-actions class="pa-4">
         <v-spacer />
         <v-btn variant="tonal" prepend-icon="mdi-close" @click="emit('update:modelValue', false)">关闭</v-btn>
-        <v-btn v-if="!isStreamMode && taskId" variant="tonal" color="info" prepend-icon="mdi-refresh" @click="fetchLogDetail(taskId)">刷新</v-btn>
+        <v-btn v-if="!isStreamMode && taskId" variant="tonal" color="info" prepend-icon="mdi-refresh" :loading="logLoading" @click="fetchLogDetail(taskId)">刷新</v-btn>
         <v-btn
           v-if="isStreamMode && !isRunning && isDryRun && (logs?.length ?? 0) > 0"
           variant="tonal" color="warning"

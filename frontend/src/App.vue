@@ -3,6 +3,7 @@ import { ref, watch, computed, onMounted, nextTick, defineAsyncComponent } from 
 import { useRoute, useRouter } from 'vue-router'
 import { useTheme } from 'vuetify'
 import { useThemeStore, useSystemStore } from '@/stores'
+import RouteProgressBar from '@/components/common/RouteProgressBar.vue'
 import { useGlassWallpaper } from '@/glass'
 import { applyStoredThemeCustomizerAppearance, useThemeCustomizer } from '@/composables/useThemeCustomizer'
 import {
@@ -435,6 +436,8 @@ onMounted(() => {
       :pending-wallpaper-revision="glass.pendingWallpaperRevision.value"
       :activate-wallpaper-revision="glass.activateWallpaperRevision.value"
     />
+    <!-- 全局路由切换顶部进度条 -->
+    <RouteProgressBar />
     <!-- 页面内容 -->
     <router-view />
   </div>

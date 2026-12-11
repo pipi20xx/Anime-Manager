@@ -376,7 +376,9 @@ function handleRunBackground() {
                   class="search-result-item"
                   @click="selectSearchResult(res)"
                 >
-                  <v-img v-if="res.poster_path" :src="getImg(res.poster_path)" width="50" height="75" cover class="rounded" />
+                  <v-img v-if="res.poster_path" :src="getImg(res.poster_path)" width="50" height="75" cover class="rounded">
+                    <template #placeholder><v-skeleton-loader type="image" /></template>
+                  </v-img>
                   <div v-else class="poster-placeholder-sm">无</div>
                   <div class="search-result-info">
                     <div class="search-result-title">{{ res.title }} ({{ res.year }})</div>

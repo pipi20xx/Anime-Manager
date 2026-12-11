@@ -104,7 +104,9 @@ watch(open, (value) => {
         >
           <v-card-text class="d-flex ga-3">
             <div class="bgm-result__poster">
-              <v-img v-if="result.poster_path" :src="getImg(result.poster_path)" cover />
+              <v-img v-if="result.poster_path" :src="getImg(result.poster_path)" cover>
+                <template #placeholder><v-skeleton-loader type="image" /></template>
+              </v-img>
               <div v-else class="bgm-result__ph"><v-icon icon="mdi-image-off-outline" size="18" /></div>
             </div>
             <div class="flex-grow-1" style="min-width: 0">
