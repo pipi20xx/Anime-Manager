@@ -39,7 +39,7 @@ async def expand_seed(link: str) -> Dict[str, Any]:
     if not link:
         raise ValueError("缺少种子链接")
 
-    proxy = ConfigManager.get_proxy("rss")
+    proxy = ConfigManager.get_proxy("anibt")
     async with httpx.AsyncClient(proxy=proxy, timeout=30.0, follow_redirects=True) as client:
         resp = await client.get(link)
         resp.raise_for_status()

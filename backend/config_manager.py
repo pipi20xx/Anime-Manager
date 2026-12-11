@@ -34,6 +34,8 @@ class ConfigManager:
             "jackett": False,
             "telegram": False,
             "rss": False,
+            # AniBT 站点源独立代理开关（RSS 抓取 + 字幕组/季度目录 API 共用）
+            "anibt": False,
             "docker_hub": False
         },
         # ==== TMDB 完整数据（抓取 + 入库处理）可配置项 ====
@@ -341,6 +343,10 @@ class ConfigManager:
                             config[k].update(v)
                         else:
                             config[k] = v
+                    # 兼容旧配置：新增 AniBT 独立代理开关时，沿用原 rss 开关（仅在旧文件无该键时迁移一次）
+                    ps_existing = existing.get("proxy_services") or {}
+                    if isinstance(config.get("proxy_services"), dict) and "anibt" not in ps_existing:
+                        config["proxy_services"]["anibt"] = bool(config["proxy_services"].get("rss", False))
         except Exception as e:
             logger.error(f"加载配置文件失败: {e}")
 
@@ -465,8 +471,14 @@ class ConfigManager:
         config = ConfigManager.get_config()
         proxy_url = config.get("http_proxy", "")
         services = config.get("proxy_services", {})
-        
-        if proxy_url and services.get(service_name, False):
+
+        # AniBT 独立开关：老配置若还没有 anibt 键，回退沿用原 rss 开关，避免升级后代理突然失效
+        if service_name == "anibt" and "anibt" not in services:
+            enabled = services.get("rss", False)
+        else:
+            enabled = services.get(service_name, False)
+
+        if proxy_url and enabled:
             return proxy_url
         return None
 

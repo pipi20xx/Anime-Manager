@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 from sqlmodel import select
 
+from config_manager import ConfigManager
 from database import db
 from models import AnibtGroupCache
 
@@ -60,7 +61,8 @@ async def ensure_groups(force: bool = False, max_age: int = DEFAULT_TTL_SECONDS)
             if newest is not None and (now - newest).total_seconds() < max_age:
                 return _rows_to_items(rows)
 
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+        proxy = ConfigManager.get_proxy("anibt")
+        async with httpx.AsyncClient(proxy=proxy, timeout=20.0, follow_redirects=True) as client:
             resp = await client.get(GROUPS_API_URL)
             resp.raise_for_status()
             data = resp.json()

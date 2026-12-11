@@ -95,7 +95,7 @@ async def run_anibt_direct_fill(
     await _log(f"AniBT 直取补全: {sub.title}（BGM: {bgm_id}）", l_type="start")
     await _log(f"补全地址: {anime_url}", l_type="info")
 
-    proxy = ConfigManager.get_proxy("rss")
+    proxy = ConfigManager.get_proxy("anibt")
     try:
         async with httpx.AsyncClient(proxy=proxy, timeout=30.0, follow_redirects=True) as client:
             resp = await client.get(anime_url)
@@ -158,7 +158,8 @@ async def run_anibt_direct_fill(
             "fallback_link": entry.get("fallback_link"),
         }
         success, info_hash, error_msg = await Matcher.download(
-            item, temp_rule, task_id=task_id, feed_id=feed.id, facts=facts
+            item, temp_rule, task_id=task_id, feed_id=feed.id, facts=facts,
+            proxy_service="anibt",
         )
         if not success:
             await _log(f"推送失败: {entry.get('title')} - {error_msg}", l_type="warn")

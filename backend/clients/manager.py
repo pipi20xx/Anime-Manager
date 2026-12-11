@@ -23,7 +23,7 @@ class ClientManager:
         logger.info("客户端实例缓存已清除")
 
     @staticmethod
-    async def add_task(client_id: str, url: str, **kwargs) -> Tuple[bool, str]:
+    async def add_task(client_id: str, url: str, proxy_service: str = "rss", **kwargs) -> Tuple[bool, str]:
         """
         Unified entry point to add a download task.
         Handles:
@@ -52,8 +52,9 @@ class ClientManager:
         else:
             # HTTP(s): Try to download as file first
             content = None
+            proxy = ConfigManager.get_proxy(proxy_service)
             try:
-                async with httpx.AsyncClient(timeout=25, follow_redirects=True, verify=False) as http_cli:
+                async with httpx.AsyncClient(proxy=proxy, timeout=25, follow_redirects=True, verify=False) as http_cli:
                     async with http_cli.stream('GET', url) as resp:
                         if resp.status_code == 200:
                             cl = resp.headers.get('content-length')

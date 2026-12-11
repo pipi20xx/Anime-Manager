@@ -139,7 +139,11 @@ function ensureProxyServices() {
       jackett: false,
       telegram: false,
       rss: false,
+      anibt: false,
     }
+  } else if (config.proxy_services.anibt === undefined) {
+    // 兼容旧后端/旧配置：无 anibt 键时默认关闭
+    config.proxy_services.anibt = false
   }
 }
 
@@ -637,6 +641,9 @@ onMounted(() => {
           </v-col>
           <v-col cols="6" sm="4" md="3" class="py-1">
             <v-checkbox v-model="config.proxy_services.rss" label="RSS 订阅" density="compact" hide-details color="primary" />
+          </v-col>
+          <v-col cols="6" sm="4" md="3" class="py-1">
+            <v-checkbox v-model="config.proxy_services.anibt" label="AniBT" density="compact" hide-details color="primary" />
           </v-col>
         </v-row>
       </v-card-text>

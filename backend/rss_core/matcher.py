@@ -80,22 +80,27 @@ class Matcher:
             return False
 
     @staticmethod
-    async def _download_torrent_file(download_link: str, title: str, guid: str = None) -> Tuple[bool, Optional[bytes], str]:
+    async def _download_torrent_file(download_link: str, title: str, guid: str = None,
+                                     proxy: Optional[str] = None) -> Tuple[bool, Optional[bytes], str]:
         """
         下载种子文件内容（带瞬时错误重试）。
         返回: (是否成功, 种子内容, 错误信息)
+        proxy: 按来源选择的代理地址（AniBT 源用 anibt 开关，其余用 rss 开关）。
         """
         import requests
         import asyncio
 
         attempts = 3
         last_err = ""
+        req_kwargs: Dict[str, Any] = {"timeout": 20}
+        if proxy:
+            req_kwargs["proxies"] = {"http": proxy, "https": proxy}
         for attempt in range(1, attempts + 1):
             try:
                 await _throttle_torrent_download(download_link)
                 suffix = f" (第{attempt}次)" if attempt > 1 else ""
                 logger.info(f"  -> 正在下载种子文件: {download_link}{suffix}")
-                resp = await asyncio.to_thread(requests.get, download_link, timeout=20)
+                resp = await asyncio.to_thread(requests.get, download_link, **req_kwargs)
                 resp.raise_for_status()
                 torrent_content = resp.content
 
@@ -175,11 +180,43 @@ class Matcher:
             return None
 
     @staticmethod
+    def _facts_look_anibt(facts: Optional[Dict[str, Any]]) -> bool:
+        """识别事实里是否带 AniBT 站点标记（build_site_facts 会写入 anibt_* 键）。"""
+        if not facts:
+            return False
+        return any(str(k).startswith("anibt_") for k in facts.keys())
+
+    @staticmethod
+    async def _resolve_torrent_proxy(feed_id: Optional[int], facts: Optional[Dict[str, Any]]) -> Optional[str]:
+        """按条目来源选择 .torrent 抓取用的代理开关：AniBT 源走 anibt，其余走 rss。"""
+        service = "rss"
+        if Matcher._facts_look_anibt(facts):
+            service = "anibt"
+        elif feed_id is not None:
+            try:
+                from database import db
+                from models import Feed
+
+                async with db.session_scope():
+                    feed = await db.get(Feed, feed_id)
+                if feed is not None and getattr(feed, "provider", "generic") == "anibt":
+                    service = "anibt"
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"[Matcher] 解析订阅源代理失败 feed_id={feed_id}: {exc}")
+        try:
+            from config_manager import ConfigManager
+
+            return ConfigManager.get_proxy(service)
+        except Exception:  # noqa: BLE001
+            return None
+
+    @staticmethod
     async def download(entry: Dict, rule: Rule, task_id: str = None,
                        feed_id: Optional[int] = None,
                        facts: Optional[Dict[str, Any]] = None,
                        force_manifest: bool = False,
-                       manifest_file_overrides: Optional[List[Dict[str, Any]]] = None) -> Tuple[bool, Optional[str], Optional[str]]:
+                       manifest_file_overrides: Optional[List[Dict[str, Any]]] = None,
+                       proxy_service: Optional[str] = None) -> Tuple[bool, Optional[str], Optional[str]]:
         """
         将匹配的条目推送到下载客户端。
         返回: (是否成功, InfoHash, 失败原因)
@@ -201,6 +238,15 @@ class Matcher:
         info_hash = Matcher._parse_magnet_infohash(download_link) if download_link.startswith('magnet:') else None
         last_content: Optional[bytes] = None  # 本次成功推送所用直链种子的字节；磁力链保持 None
         manifest_hash: Optional[str] = None  # 已写清单的 info_hash；清单在「.torrent 解析成功」时写，与推送成败无关
+        # 按来源选代理：AniBT 源走 anibt 开关，其余走 rss 开关（磁力链无需抓取种子，不受影响）
+        if proxy_service:
+            try:
+                from config_manager import ConfigManager
+                torrent_proxy = ConfigManager.get_proxy(proxy_service)
+            except Exception:  # noqa: BLE001
+                torrent_proxy = None
+        else:
+            torrent_proxy = await Matcher._resolve_torrent_proxy(feed_id, facts)
         
         client = ClientManager.get_client(client_id)
         if not client:
@@ -237,7 +283,7 @@ class Matcher:
             if link.startswith('magnet:'):
                 candidate_hash = Matcher._parse_magnet_infohash(link) or candidate_hash
             else:
-                success, content, error_msg = await Matcher._download_torrent_file(link, title, guid)
+                success, content, error_msg = await Matcher._download_torrent_file(link, title, guid, proxy=torrent_proxy)
                 if not success:
                     await notification_manager.notify_torrent_download_failed(title, link, error_msg, is_fallback)
                     return False, None, error_msg

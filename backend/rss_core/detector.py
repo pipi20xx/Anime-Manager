@@ -64,7 +64,10 @@ class RssDetector:
         """
         from config_manager import ConfigManager
 
-        proxy = ConfigManager.get_proxy("rss")
+        # 按地址形态预判是否 AniBT（拿不到内容前先用 URL 判），选独立代理开关：
+        # AniBT 源走 anibt 开关，其余普通 RSS 仍走 rss 开关。
+        proxy_service = "anibt" if RssDetector._looks_like_anibt(rss_url, b"") else "rss"
+        proxy = ConfigManager.get_proxy(proxy_service)
         try:
             async with httpx.AsyncClient(proxy=proxy, timeout=30.0, follow_redirects=True) as client:
                 resp = await client.get(rss_url)

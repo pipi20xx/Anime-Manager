@@ -123,6 +123,7 @@ async def download_seeds(bgm_id: int, req, task_id: Optional[str] = None) -> Lis
                 facts=facts,
                 force_manifest=bool(req.manifest),
                 manifest_file_overrides=file_overrides or None,
+                proxy_service="anibt",
             )
         except Exception as exc:  # noqa: BLE001
             ok, info_hash, error_msg = False, None, str(exc)

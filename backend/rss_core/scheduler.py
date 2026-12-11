@@ -100,7 +100,14 @@ async def refresh_all_feeds():
             feed_name = feed.title or feed.url
             logger.debug(f"正在刷新: {feed_name}")
             
-            proxy = ConfigManager.get_proxy("rss")
+            # AniBT 站点源走独立 anibt 代理开关，其余普通 RSS 走 rss 开关
+            _url_lower = (getattr(feed, "url", "") or "").lower()
+            _is_anibt_feed = (
+                getattr(feed, "provider", "generic") == "anibt"
+                or "/rss/anime.xml" in _url_lower
+                or "/rss/magnets.xml" in _url_lower
+            )
+            proxy = ConfigManager.get_proxy("anibt" if _is_anibt_feed else "rss")
             proxy_log = f" (使用代理: {proxy})" if proxy else ""
             await log_task(task_id, f"🔄 刷新: {feed_name}{proxy_log}")
             

@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional
 import httpx
 from sqlmodel import select
 
+from config_manager import ConfigManager
 from database import db
 from models import AnibtSeasonCache
 
@@ -28,7 +29,8 @@ DEFAULT_TTL_SECONDS = 7 * 24 * 3600  # 7 天过期；季度目录基本不变，
 
 
 async def _fetch_raw() -> Optional[dict]:
-    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+    proxy = ConfigManager.get_proxy("anibt")
+    async with httpx.AsyncClient(proxy=proxy, timeout=20.0, follow_redirects=True) as client:
         resp = await client.get(SEASON_API_URL)
         resp.raise_for_status()
         return resp.json()
@@ -159,7 +161,8 @@ async def lookup_by_bgm(bgm_id: int, max_age: int = DEFAULT_TTL_SECONDS) -> Opti
 
     # 2. AniBT 定向查询
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+        proxy = ConfigManager.get_proxy("anibt")
+        async with httpx.AsyncClient(proxy=proxy, timeout=20.0, follow_redirects=True) as client:
             resp = await client.get(SEASON_API_URL, params={"bgmId": bgm_id})
             resp.raise_for_status()
             data = resp.json()

@@ -40,7 +40,7 @@ async def fetch_anime_entries(bgm_id: int, group_slug: Optional[str] = None) -> 
     base_url = await resolve_base_url()
     url = build_rss_url(bgm_id=bgm_id, group_slug=group_slug, base_url=base_url)
     catalog = await _load_catalog(bgm_id)
-    proxy = ConfigManager.get_proxy("rss")
+    proxy = ConfigManager.get_proxy("anibt")
 
     async with httpx.AsyncClient(proxy=proxy, timeout=30.0, follow_redirects=True) as client:
         resp = await client.get(url)
