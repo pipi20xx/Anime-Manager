@@ -267,22 +267,29 @@ class RemoteUploadManager:
         def _finish(result: Dict[str, Any]) -> Dict[str, Any]:
             elapsed = time.time() - _t0
             if result.get("success"):
-                # 判定「秒传」还是「真实上传」：协议里秒传命中时服务端只校验哈希即返回 Finish，
-                # 从不下发 read 任务，故 uploaded_bytes==0；真实上传会把整个文件分块回传，
-                # uploaded_bytes 应等于文件大小。据此可在任务中心明确区分两种完成方式。
+                # 判定「秒传」还是「真实上传」：以「是否回传了整个文件」为准，而非「是否回传过数据」。
+                #  - uploaded_bytes == 0       ：服务端只校验哈希即 Finish，完全没要数据（纯秒传）；
+                #  - 0 < uploaded_bytes < 大小 ：服务端只索取少量数据（预处理/首块校验）后即命中已有
+                #                                文件并 Finish，同样没有真实回传整个文件——本质仍是
+                #                                秒传（服务端去重），不能据此说成"只上传了一部分"；
+                #  - uploaded_bytes >= 大小    ：整份文件分块回传，才是真实上传。
                 up = result.get("uploaded_bytes")
                 sz = result.get("size") or _size
-                if up is not None:
-                    if up <= 0:
-                        mode, desc = "rapid", "秒传命中（服务端已有该文件，未传输数据）"
-                    else:
-                        mode = "real"
-                        speed = up / elapsed if elapsed > 0 else 0
-                        got = _human_bytes(up) if (sz and up >= sz) else f"{_human_bytes(up)}/{_human_bytes(sz or 0)}"
-                        desc = (f"真实上传 {got}，用时 {_human_duration(elapsed)}，"
-                                f"均速 {_human_bytes(speed)}/s")
-                else:
+                if up is None:
                     mode, desc = "unknown", "完成（未取得传输字节，无法判定秒传/真实上传）"
+                elif up <= 0:
+                    mode, desc = "rapid", "秒传命中（服务端已有该文件，未传输数据）"
+                elif sz and up < sz:
+                    # 少量校验数据后即命中：仍属秒传，避免日志看起来像"传了一部分就结束了"
+                    mode = "rapid"
+                    desc = (f"秒传命中（服务端已有该文件，仅校验 {_human_bytes(up)}/{_human_bytes(sz)}），"
+                            f"用时 {_human_duration(elapsed)}")
+                else:
+                    mode = "real"
+                    speed = up / elapsed if elapsed > 0 else 0
+                    got = _human_bytes(up) if (sz and up >= sz) else f"{_human_bytes(up)}/{_human_bytes(sz or 0)}"
+                    desc = (f"真实上传 {got}，用时 {_human_duration(elapsed)}，"
+                            f"均速 {_human_bytes(speed)}/s")
                 result["mode"] = mode
                 result["elapsed"] = round(elapsed, 2)
                 _emit_log_cb(log_cb, f"✅ CD2上传完成: {name}（{desc}）")
