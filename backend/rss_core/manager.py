@@ -27,7 +27,8 @@ class RssManager:
     @staticmethod
     async def get_feeds() -> List[Feed]:
         async with db.session_scope():
-            return await db.all(Feed)
+            # 同 get_rules：显式按 id 排序，避免保存/更新订阅源后卡片位置乱跳
+            return await db.all(Feed, select(Feed).order_by(Feed.id))
 
     @staticmethod
     async def save_feed(feed_data: Feed) -> Feed:
@@ -67,7 +68,10 @@ class RssManager:
     @staticmethod
     async def get_rules() -> List[Rule]:
         async with db.session_scope():
-            return await db.all(Rule)
+            # 显式排序：先按手动拖拽权重 sort_order，再按 id 兜底。
+            # 不加 ORDER BY 时 PostgreSQL 不保证返回顺序，UPDATE 后行位置会变（卡片乱跳）；
+            # 加 ORDER BY 既保证稳定，也兑现「下载规则」拖拽排序的结果。
+            return await db.all(Rule, select(Rule).order_by(Rule.sort_order, Rule.id))
 
     @staticmethod
     async def save_rule(rule_data: Rule) -> Rule:
@@ -81,11 +85,28 @@ class RssManager:
                     saved = await db.save(db_rule)
                     log_audit("规则", "更新规则", f"已更新匹配规则: {saved.name}")
                     return saved
-            
+
+            # 新增：自动排到末尾（忽略前端可能带来的 sort_order，例如"复制规则"沿用了源规则的权重）
+            try:
+                rows = await db.all(Rule)
+                rule_data.sort_order = (max((r.sort_order or 0) for r in rows) + 1) if rows else 0
+            except Exception:
+                rule_data.sort_order = 0
             logger.info(f"添加新匹配规则: {rule_data.name}")
             saved = await db.save(rule_data)
             log_audit("规则", "添加规则", f"已添加匹配规则: {saved.name}")
             return saved
+
+    @staticmethod
+    async def reorder_rules(rule_ids: List[int]):
+        """按给定顺序重写 sort_order(0..n-1)，用于前端拖拽排序的持久化。"""
+        async with db.session_scope():
+            for i, rid in enumerate(rule_ids):
+                rule = await db.get(Rule, rid)
+                if rule:
+                    rule.sort_order = i
+                    await db.save(rule, audit=False)
+        return True
 
     @staticmethod
     async def delete_rule(rule_id: int):

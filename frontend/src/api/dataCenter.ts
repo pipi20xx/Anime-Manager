@@ -21,6 +21,10 @@ export const dataCenterApi = {
   saveRules: (rules: any[]) =>
     api.post<any>('/api/tmdb_full/rules', rules),
 
+  /** 仅保存二级分类规则排序（按 id 顺序更新 priority，轻量） */
+  reorderRules: (ids: number[]) =>
+    api.post<any>('/api/tmdb_full/rules/reorder', { ids }),
+
   /** 导出二级分类规则 */
   exportRules: () =>
     api.get<any>('/api/tmdb_full/rules/export'),

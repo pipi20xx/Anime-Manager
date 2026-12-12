@@ -42,6 +42,21 @@ async def get_strm_tasks():
     config = ConfigManager.get_config()
     return config.get("strm_tasks", [])
 
+class StrmSortRequest(BaseModel):
+    ids: List[str] = []
+
+@router.post("/sort", summary="保存 STRM 任务排序")
+async def sort_strm_tasks(req: StrmSortRequest):
+    """仅重排配置里的 strm_tasks 顺序并落盘（轻量），不触发监控重载。"""
+    cfg = ConfigManager.get_config()
+    arr = list(cfg.get("strm_tasks", []) or [])
+    by_id = {str(x.get("id")): x for x in arr}
+    ordered = [by_id[i] for i in req.ids if i in by_id]
+    picked = {id(x) for x in ordered}
+    ordered += [x for x in arr if id(x) not in picked]   # 兜底：未列出的项保持原顺序追加
+    ConfigManager.update_config({"strm_tasks": ordered})
+    return {"success": True}
+
 class StrmTestGenerateRequest(BaseModel):
     file_path: str
     config: Dict[str, Any]

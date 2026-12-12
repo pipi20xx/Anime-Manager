@@ -7,12 +7,12 @@
  */
 import { ref, reactive } from 'vue'
 import { organizerApi } from '@/api'
-import { useNotification, useConfirm, useDragSort } from '@/composables'
+import { useNotification, useConfirm } from '@/composables'
 import { getGlobalFlag } from '@/utils/globalConfig'
 import TaskEditModal from './TaskEditModal.vue'
 import ExecutionLogModal from './ExecutionLogModal.vue'
 import TaskLogsModal from './TaskLogsModal.vue'
-import { AsyncState } from '@/components/common'
+import { AsyncState, DraggableCardGrid } from '@/components/common'
 
 defineOptions({ name: 'TasksTab' })
 
@@ -30,16 +30,15 @@ const emit = defineEmits<{
   save: []
 }>()
 
-// 拖拽排序（不可变模式：通过 getter 获取列表，回调返回新数组）
-const { dragIndex, dragOverIndex, onDragStart, onDragOver, onDragEnd } = useDragSort(
-  () => props.tasks,
-  {
-    onSort: (newList) => {
-      emit('update:tasks', newList!)
-      emit('save')
-    },
-  },
-)
+// 拖拽排序：本地即时生效（向上同步）；持久化+提示由 DraggableCardGrid 统一处理
+function onTaskSort(newList: any[]) {
+  emit('update:tasks', newList)
+}
+
+async function persistTaskOrder(list: any[]) {
+  const ids = list.map((t: any) => t.id).filter(Boolean)
+  await organizerApi.sortTasks(ids)
+}
 
 // --- 任务编辑弹窗 ---
 const showTaskModal = ref(false)
@@ -399,22 +398,13 @@ function openTaskLogs(task: any) {
           </v-col>
         </v-row>
       </template>
-      <v-row>
-      <v-col
-        v-for="(task, index) in tasks"
-        :key="task.id"
-        cols="12" sm="6" md="4"
-        draggable="true"
-        :class="{ 'drag-sorting': dragIndex === index, 'drag-over': dragOverIndex === index }"
-        @dragstart="onDragStart(index, $event)"
-        @dragover="onDragOver(index, $event)"
-        @dragend="onDragEnd"
-      >
-        <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': dragIndex === -1 }" @click="dragIndex === -1 && openEditTask(index)">
-          <!-- 标题行：图标与左侧导航「整理管理」保持一致（与链接同步卡片同款排版） -->
+      <DraggableCardGrid :items="tasks" item-key="id" :persist="persistTaskOrder" @sort="onTaskSort">
+      <template #default="{ item: task, index, draggingIndex }">
+        <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': draggingIndex === -1 }" @click="draggingIndex === -1 && openEditTask(index)">
+          <!-- 标题行 -->
           <div class="manage-card__header">
             <div class="d-flex align-center ga-2 manage-card__title">
-              <v-icon start color="primary" size="20">mdi-folder-sync-outline</v-icon>
+              <span class="text-body-2 text-medium-emphasis">#{{ index + 1 }}</span>
               <span class="text-truncate">{{ task.name }}</span>
             </div>
             <v-chip v-if="task.pure_move" size="small" variant="tonal" color="info" class="manage-card__badge">纯搬运</v-chip>
@@ -474,8 +464,8 @@ function openTaskLogs(task: any) {
             <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click.stop="deleteTask(index)">删除</v-btn>
           </v-card-actions>
         </v-card>
-      </v-col>
-    </v-row>
+      </template>
+      </DraggableCardGrid>
     </AsyncState>
 
     <!-- 任务编辑弹窗 -->

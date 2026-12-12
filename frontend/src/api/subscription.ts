@@ -27,6 +27,7 @@ export const subscriptionApi = {
   // --- Rules ---
   getRules: () => api.get<any>('/api/rules'),
   saveRule: (body: any) => api.post<any>('/api/rules', body),
+  reorderRules: (ruleIds: number[]) => api.post<any>('/api/rules/reorder', { rule_ids: ruleIds }),
   deleteRule: (id: number) => api.delete<any>(`/api/rules/${id}`),
   getRuleHistory: (ruleId: number) => api.get<any>(`/api/rules/${ruleId}/history`),
   getAllRuleHistory: (params?: { limit?: number; offset?: number; rule_ids?: string; keyword?: string }) => {

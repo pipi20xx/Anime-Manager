@@ -6,9 +6,10 @@
  * 操作: 添加 / 编辑 / 复制 / 删除
  */
 import { ref, reactive } from 'vue'
-import { useNotification, useConfirm, useDragSort } from '@/composables'
+import { useNotification, useConfirm } from '@/composables'
+import { organizerApi } from '@/api'
 import RuleEditModal from './RuleEditModal.vue'
-import { AsyncState } from '@/components/common'
+import { AsyncState, DraggableCardGrid } from '@/components/common'
 
 defineOptions({ name: 'RulesTab' })
 
@@ -25,16 +26,15 @@ const emit = defineEmits<{
   save: []
 }>()
 
-// 拖拽排序（不可变模式：通过 getter 获取列表，回调返回新数组）
-const { dragIndex, dragOverIndex, onDragStart, onDragOver, onDragEnd } = useDragSort(
-  () => props.rules,
-  {
-    onSort: (newList) => {
-      emit('update:rules', newList!)
-      emit('save')
-    },
-  },
-)
+// 拖拽排序：本地即时生效（向上同步）；持久化+提示由 DraggableCardGrid 统一处理
+function onRuleSort(newList: any[]) {
+  emit('update:rules', newList)
+}
+
+async function persistRuleOrder(list: any[]) {
+  const ids = list.map((r: any) => r.id).filter(Boolean)
+  await organizerApi.sortRules(ids)
+}
 
 // --- 规则编辑弹窗 ---
 const showRuleModal = ref(false)
@@ -130,21 +130,15 @@ async function duplicateRule(index: number) {
           </v-col>
         </v-row>
       </template>
-      <v-row>
-      <v-col
-        v-for="(rule, index) in rules"
-        :key="rule.id"
-        cols="12" sm="6" md="4"
-        draggable="true"
-        :class="{ 'drag-sorting': dragIndex === index, 'drag-over': dragOverIndex === index }"
-        @dragstart="onDragStart(index, $event)"
-        @dragover="onDragOver(index, $event)"
-        @dragend="onDragEnd"
-      >
-        <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': dragIndex === -1 }" @click="dragIndex === -1 && openEditRule(index)">
+      <DraggableCardGrid :items="rules" item-key="id" :persist="persistRuleOrder" @sort="onRuleSort">
+      <template #default="{ item: rule, index, draggingIndex }">
+        <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': draggingIndex === -1 }" @click="draggingIndex === -1 && openEditRule(index)">
           <!-- 标题行 -->
           <div class="manage-card__header">
-            <div class="manage-card__title">{{ rule.name }}</div>
+            <div class="d-flex align-center ga-2 manage-card__title">
+              <span class="text-body-2 text-medium-emphasis">#{{ index + 1 }}</span>
+              <span class="text-truncate">{{ rule.name }}</span>
+            </div>
           </div>
 
           <!-- 信息区 -->
@@ -169,8 +163,8 @@ async function duplicateRule(index: number) {
             <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click.stop="deleteRule(index)">删除</v-btn>
           </v-card-actions>
         </v-card>
-      </v-col>
-    </v-row>
+      </template>
+      </DraggableCardGrid>
     </AsyncState>
 
     <!-- 规则编辑弹窗 -->

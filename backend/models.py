@@ -110,6 +110,8 @@ class Rule(SQLModel, table=True):
     paused: bool = Field(default=False)
     upload_limit: Optional[int] = 0
     download_limit: Optional[int] = 0
+    # 手动拖拽排序权重：越小越靠前（同值则按 id）。新建规则自动排到末尾。
+    sort_order: int = Field(default=0)
 
 class FeedItem(SQLModel, table=True):
     __tablename__ = "feed_items"

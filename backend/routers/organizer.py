@@ -39,6 +39,23 @@ class FileRenameRequest(BaseModel):
 class FilePathRequest(BaseModel):
     path: str
 
+class SortRequest(BaseModel):
+    kind: str                 # 'tasks' | 'rules'
+    ids: List[str] = []
+
+@router.post("/api/organizer/sort", summary="保存整理任务/重命名规则排序")
+async def sort_organizer(req: SortRequest):
+    """仅重排配置里的数组顺序并落盘（轻量），不触发监控重载，避免拖拽后提示明显延迟。"""
+    key = "organize_tasks" if req.kind == "tasks" else "rename_rules"
+    cfg = ConfigManager.get_config()
+    arr = list(cfg.get(key, []) or [])
+    by_id = {str(x.get("id")): x for x in arr}
+    ordered = [by_id[i] for i in req.ids if i in by_id]
+    picked = {id(x) for x in ordered}
+    ordered += [x for x in arr if id(x) not in picked]   # 兜底：未列出的项保持原顺序追加，避免丢数据
+    ConfigManager.update_config({key: ordered})
+    return {"success": True}
+
 @router.post("/api/files/list", summary="列出目录文件")
 async def list_files(request: FileListRequest):
     """

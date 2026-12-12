@@ -13,7 +13,7 @@ import { subscriptionApi, clientsApi } from '@/api'
 import { useNotification, useConfirm } from '@/composables'
 import DownloadHistoryModal from './DownloadHistoryModal.vue'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
-import { EmptyState, DialogTitle, FieldConditionsFields } from '@/components/common'
+import { EmptyState, DialogTitle, FieldConditionsFields, DraggableCardGrid } from '@/components/common'
 
 defineOptions({ name: 'RulesTab' })
 
@@ -126,6 +126,17 @@ async function handleSaveRule() {
   } catch { showError('保存失败') }
 }
 
+/** 拖拽排序：本地即时生效；持久化与统一提示由 DraggableCardGrid 的 persist 完成 */
+function onRuleSort(newList: any[]) {
+  rules.value = newList
+}
+
+/** 持久化排序（供 DraggableCardGrid 调用；失败由组件统一提示） */
+function persistRuleOrder(list: any[]) {
+  const ids = list.map((r: any) => r.id).filter((id: any) => id != null)
+  return subscriptionApi.reorderRules(ids)
+}
+
 async function duplicateRule(rule: any) {
   const newRule = { ...rule }
   delete newRule.id
@@ -170,12 +181,15 @@ defineExpose({ fetchRules })
 
     <v-skeleton-loader v-if="loading" type="card@3" />
 
-    <v-row v-else-if="rules.length > 0">
-      <v-col v-for="rule in rules" :key="rule.id" cols="12" sm="6" md="4">
-        <v-card class="glass-card manage-card hover-lift cursor-pointer" @click="openEditRule(rule)">
+    <DraggableCardGrid v-else-if="rules.length > 0" :items="rules" item-key="id" :persist="persistRuleOrder" @sort="onRuleSort">
+      <template #default="{ item: rule, index, draggingIndex }">
+        <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': draggingIndex === -1 }" @click="draggingIndex === -1 && openEditRule(rule)">
           <!-- 标题行 -->
           <div class="manage-card__header">
-            <div class="manage-card__title">{{ rule.name || '未命名规则' }}</div>
+            <div class="d-flex align-center ga-2 manage-card__title">
+              <span class="text-body-2 text-medium-emphasis">#{{ index + 1 }}</span>
+              <span class="text-truncate">{{ rule.name || '未命名规则' }}</span>
+            </div>
             <v-chip size="x-small" :color="rule.enabled !== false ? 'success' : 'error'" variant="tonal" class="manage-card__badge">
               {{ rule.enabled !== false ? '生效中' : '未启用' }}
             </v-chip>
@@ -229,8 +243,8 @@ defineExpose({ fetchRules })
             <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click.stop="deleteRule(rule)">删除</v-btn>
           </v-card-actions>
         </v-card>
-      </v-col>
-    </v-row>
+      </template>
+    </DraggableCardGrid>
 
     <EmptyState v-else icon="mdi-filter-outline" title="暂无规则" description="点击&quot;创建规则&quot;开始" />
 

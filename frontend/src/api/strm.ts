@@ -24,4 +24,7 @@ export const strmApi = {
 
   /** 获取 STRM 任务列表 */
   getTasks: () => api.get<any>('/api/strm/tasks'),
+
+  /** 仅保存 STRM 任务排序（按 id 顺序重排 strm_tasks，轻量） */
+  reorderTasks: (ids: string[]) => api.post<any>('/api/strm/sort', { ids }),
 }

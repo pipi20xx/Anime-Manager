@@ -398,6 +398,18 @@ async def save_rule(rule: Rule):
     """
     return await RssManager.save_rule(rule)
 
+class RuleOrderRequest(BaseModel):
+    rule_ids: List[int] = []
+
+@router.post("/rules/reorder", summary="保存下载规则排序")
+async def reorder_rules(req: RuleOrderRequest):
+    """
+    按前端拖拽后的顺序重写规则的 sort_order（越小越靠前）。
+    """
+    await RssManager.reorder_rules(req.rule_ids)
+    log_audit("规则", "调整顺序", f"已保存下载规则排序（{len(req.rule_ids)} 条）")
+    return {"success": True}
+
 @router.delete("/rules/{rule_id}", summary="删除下载规则")
 async def delete_rule(rule_id: int):
     """

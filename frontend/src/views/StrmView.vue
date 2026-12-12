@@ -13,10 +13,10 @@
  */
 import { ref, reactive, watch, onMounted } from 'vue'
 import { strmApi, configApi, clientsApi } from '@/api'
-import { useNotification, useConfirm, useDragSort } from '@/composables'
+import { useNotification, useConfirm } from '@/composables'
 import FolderBrowserModal from '@/views/organizer/FolderBrowserModal.vue'
 import StrmTaskLogsModal from '@/views/organizer/StrmTaskLogsModal.vue'
-import { EmptyState } from '@/components/common'
+import { EmptyState, DraggableCardGrid } from '@/components/common'
 import { DialogTitle } from '@/components/common'
 
 defineOptions({ name: 'StrmView' })
@@ -148,22 +148,14 @@ async function handleTestGenerate() {
 const tasks = ref<any[]>([])
 const loading = ref(false)
 
-// 拖拽排序（可变模式：直接重排 tasks，完成后持久化到配置）
-const { dragIndex, dragOverIndex, onDragStart, onDragOver, onDragEnd } = useDragSort(tasks, {
-  onSort: saveTaskOrder,
-})
+// 拖拽排序：本地即时生效；持久化与统一提示由 DraggableCardGrid 的 persist 完成
+function onTaskSort(newList: any[]) {
+  tasks.value = newList
+}
 
-async function saveTaskOrder() {
-  try {
-    const config = await configApi.getConfig()
-    // 按界面上的新顺序重排配置里的 strm_tasks（按 id 对应，避免覆盖拖拽期间的其他改动）
-    const byId = new Map<string, any>((config.strm_tasks || []).map((t: any) => [t.id, t]))
-    const ordered = tasks.value.map((t: any) => byId.get(t.id) || t)
-    await configApi.saveConfig({ ...config, strm_tasks: ordered })
-    success('排序已保存')
-  } catch (e) {
-    showError('保存排序失败')
-  }
+async function persistTaskOrder(list: any[]) {
+  const ids = list.map((t: any) => t.id).filter(Boolean)
+  await strmApi.reorderTasks(ids)
 }
 
 // 编辑 Modal
@@ -566,22 +558,13 @@ onMounted(() => {
 
     <!-- 任务卡片网格 -->
     <template v-else-if="tasks.length > 0">
-      <v-row>
-        <v-col
-          v-for="(task, index) in tasks"
-          :key="task.id"
-          cols="12" sm="6" md="4"
-          draggable="true"
-          :class="{ 'drag-sorting': dragIndex === index, 'drag-over': dragOverIndex === index }"
-          @dragstart="onDragStart(index, $event)"
-          @dragover="onDragOver(index, $event)"
-          @dragend="onDragEnd"
-        >
-          <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': dragIndex === -1 }" @click="dragIndex === -1 && openEdit(index)">
+      <DraggableCardGrid :items="tasks" item-key="id" :persist="persistTaskOrder" @sort="onTaskSort">
+        <template #default="{ item: task, index, draggingIndex }">
+          <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': draggingIndex === -1 }" @click="draggingIndex === -1 && openEdit(index)">
             <!-- 标题行 -->
             <div class="manage-card__header">
               <div class="d-flex align-center ga-2 manage-card__title">
-                <v-icon start color="primary" size="20">mdi-link-variant</v-icon>
+                <span class="text-body-2 text-medium-emphasis">#{{ index + 1 }}</span>
                 <span class="text-truncate">{{ task.name }}</span>
               </div>
               <v-chip size="small" variant="tonal" color="info" class="manage-card__badge">
@@ -641,8 +624,8 @@ onMounted(() => {
               <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click="handleDelete(index)">删除</v-btn>
             </v-card-actions>
           </v-card>
-        </v-col>
-      </v-row>
+        </template>
+      </DraggableCardGrid>
     </template>
 
     <!-- 空状态 -->

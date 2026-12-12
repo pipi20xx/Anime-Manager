@@ -146,6 +146,14 @@ async def save_secondary_rules(rules: List[Dict[str, Any]]):
         
     return {"status": "success"}
 
+@router.post("/rules/reorder", summary="保存二级分类规则排序")
+async def reorder_secondary_rules(payload: Dict[str, Any] = Body(...)):
+    """仅按前端拖拽后的顺序更新 priority，轻量，不重载全部规则。"""
+    ids = [int(i) for i in (payload.get("ids") or [])]
+    if ids:
+        await TmdbMateFullManager.reorder_rules(ids)
+    return {"status": "success"}
+
 @router.delete("/rules/{rule_id}", summary="删除规则")
 async def delete_secondary_rule(rule_id: int):
     success = await TmdbMateFullManager.delete_secondary_rule(rule_id)

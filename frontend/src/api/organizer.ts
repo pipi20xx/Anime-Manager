@@ -101,6 +101,12 @@ startBackground: (body: any, opts?: { dry_run?: boolean }) =>
   /** 保存整理配置 */
   saveConfig: (body: any) => api.post<any>('/api/config', body),
 
+  /** 仅保存整理任务排序（轻量，不触发监控重载） */
+  sortTasks: (ids: string[]) => api.post<any>('/api/organizer/sort', { kind: 'tasks', ids }),
+
+  /** 仅保存重命名规则排序（轻量，不触发监控重载） */
+  sortRules: (ids: string[]) => api.post<any>('/api/organizer/sort', { kind: 'rules', ids }),
+
   // --- 整理历史 ---
   /** 分页获取整理历史（与数据中心元数据资产同款 page/page_size，返回 {items,total,page,page_size}） */
   getHistory: (params?: { page?: number; page_size?: number; status?: string; search?: string; days?: number; start_date?: string; end_date?: string }) =>

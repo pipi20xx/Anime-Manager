@@ -11,8 +11,8 @@
 import { ref, reactive, onMounted, onActivated } from 'vue'
 import { dataCenterApi } from '@/api'
 import { userMappingApi } from '@/api/userMapping'
-import { useNotification, useConfirm, downloadJson, useMappingCache, useDragSort } from '@/composables'
-import { EmptyState, DialogTitle, ArchiveCriteriaFields, FieldConditionsFields } from '@/components/common'
+import { useNotification, useConfirm, downloadJson, useMappingCache } from '@/composables'
+import { EmptyState, DialogTitle, ArchiveCriteriaFields, FieldConditionsFields, DraggableCardGrid } from '@/components/common'
 import { SPEC_FIELD_LABELS, formatConditionValue, formatConditionValueWith } from '@/components/common/fieldConditions'
 
 const { success, error: showError, warning } = useNotification()
@@ -22,12 +22,15 @@ const { mappingCache, fetchMappingCache, translateIds } = useMappingCache()
 const rules = ref<any[]>([])
 const rulesLoading = ref(false)
 
-// 拖拽排序
-const { dragIndex, dragOverIndex, onDragStart, onDragOver, onDragEnd } = useDragSort(rules, {
-  onSort: async () => {
-    try { await dataCenterApi.saveRules(rules.value) } catch (e) { showError('排序保存失败') }
-  },
-})
+// 拖拽排序（公共组件 DraggableCardGrid）：本地即时生效，持久化与提示由组件统一处理
+function onRuleSort(newList: any[]) {
+  rules.value = newList
+}
+
+function persistRuleOrder(list: any[]) {
+  const ids = list.map((r: any) => r.id).filter((id: any) => id != null)
+  return dataCenterApi.reorderRules(ids)
+}
 const showRuleEditModal = ref(false)
 const isNewRule = ref(false)
 const editingRuleIndex = ref(-1)
@@ -213,18 +216,9 @@ defineExpose({ fetchRules })
 
   <v-skeleton-loader v-if="rulesLoading" type="card@3" />
 
-  <v-row v-else-if="rules.length > 0">
-    <v-col
-      v-for="(rule, index) in rules"
-      :key="rule.id || index"
-      cols="12" sm="6" md="4"
-      draggable="true"
-      :class="{ 'drag-sorting': dragIndex === index, 'drag-over': dragOverIndex === index }"
-      @dragstart="onDragStart(index, $event)"
-      @dragover="onDragOver(index, $event)"
-      @dragend="onDragEnd"
-    >
-      <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': dragIndex === -1 }" @click="dragIndex === -1 && openEditRule(index)">
+  <DraggableCardGrid v-else-if="rules.length > 0" :items="rules" item-key="id" :persist="persistRuleOrder" @sort="onRuleSort">
+    <template #default="{ item: rule, index, draggingIndex }">
+      <v-card class="glass-card manage-card cursor-pointer" :class="{ 'hover-lift': draggingIndex === -1 }" @click="draggingIndex === -1 && openEditRule(index)">
         <!-- 标题行 -->
         <div class="manage-card__header">
           <div class="d-flex align-center ga-2 manage-card__title">
@@ -263,8 +257,8 @@ defineExpose({ fetchRules })
           <v-btn size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline" @click.stop="deleteRule(index)">删除</v-btn>
         </v-card-actions>
       </v-card>
-    </v-col>
-  </v-row>
+    </template>
+  </DraggableCardGrid>
 
   <EmptyState v-else icon="mdi-tag-off-outline" title="暂无分类规则" description="添加规则来自动分类整理后的文件" />
 
